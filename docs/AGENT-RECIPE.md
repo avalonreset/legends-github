@@ -13,7 +13,7 @@ python legends_github.py [--offline] [--artifacts-dir PATH] <workflow> [options]
 | Workflow | Command | Purpose | Mutation Flags |
 | --- | --- | --- | --- |
 | Capabilities | `python legends_github.py capabilities` | Emit machine-readable JSON workflow contract | Read-only |
-| Readiness | `python legends_github.py verify --path /path/to/repo` | Check local readiness, `git`, `gh`, and optional providers | Read-only |
+| Readiness | `python legends_github.py verify --path /path/to/repo` | Check local readiness, `git`, `gh` version security floor/capabilities, and optional providers | Read-only |
 | Audit | `python legends_github.py audit --path /path/to/repo` | Collect repository evidence and prioritize findings | Read-only |
 | SEO | `python legends_github.py seo --path /path/to/repo` | Derive keyword hypotheses from repository evidence | Read-only |
 | Research | `python legends_github.py research --path /path/to/repo` | Estimate or collect live DataForSEO search evidence | `--execute` |
@@ -26,7 +26,7 @@ python legends_github.py [--offline] [--artifacts-dir PATH] <workflow> [options]
 | Social Preview | `python legends_github.py social-preview --repo OWNER/REPO --image PATH --output OUT.json` | Prepare or verify (`--verify`) the 1280x640 social preview | `--verify` |
 | Portfolio | `python legends_github.py empire --path /path/to/repo` | Plan portfolio presentation across repositories | `--generate-avatar` |
 | Cache Status | `python legends_github.py cache-status --path /path/to/repo` | Inspect saved workflow evidence and cache state | Read-only |
-| Setup Check | `python github/scripts/validate_setup.py --mode portable --path /path/to/repo --json` | Validate runtime, `git`, `gh`, and cache readiness | Read-only |
+| Setup Check | `python github/scripts/validate_setup.py --mode portable --path /path/to/repo --json` | Validate runtime, `git`, `gh` security floor/capabilities, and cache readiness | Read-only |
 | DataForSEO Setup | `python github/scripts/setup_dataforseo.py --check --json` | Check or `--install` pinned `legends-dataforseo` | `--install` |
 | Banner Renderer | `python github/scripts/render_banner.py --title SLUG --subtitle-line LINE --font PATH --output-dir DIR` | Render 4096x1024 banner and 1024x256 preview | Fresh dir only |
 | Social Renderer | `python github/scripts/render_social_preview.py --title SLUG --subtitle TEXT --font PATH --output PATH.png [--force]` | Render 1280x640 Open Graph card | `--force` |
@@ -61,6 +61,30 @@ python legends_github.py [--offline] [--artifacts-dir PATH] <workflow> [options]
    python github/scripts/render_social_preview.py --title repo-slug --subtitle "approved copy" --font "/path/to/Legends-Regular.ttf" --output assets/social-preview.png
    python legends_github.py social-preview --repo OWNER/REPO --image assets/social-preview.png --verify --output /outside/repo/verified.json
    ```
+
+## Official GitHub Surfaces
+
+`legends-github` runs directly on Python 3.11+ and the official GitHub CLI (`gh`). Check `python legends_github.py verify --path /path/to/repo` before relying on newer `gh` flags: `verify` reports `gh_version`, `gh_version_meets_security_floor`, `gh_security_advisory`, and structured capability flags (`event_listen`, `pr_checkout_worktree`, `comment_attach`, `logout_revokes_oauth`).
+
+### GitHub CLI (`gh v2.106.0+`)
+
+- **Recommended security floor (`>= 2.106.0`):** `validate_setup.py` and `verify` warn whenever installed `gh` is below `2.106.0`. `cli/cli v2.106.0` patches 7 security advisories (`GHSA-45h6-2fh4-pr93`, `GHSA-4946-22jg-pg7m`, `GHSA-5v78-vjjq-j2fj`, `GHSA-3j6c-526c-w465`, `GHSA-q2rq-2r2v-2jm5`, `GHSA-mjfw-qpmw-c8p9`, `GHSA-mrhx-xw2w-4289`), including C1/terminal escape neutralization in `gh api`, `gh repo read-file`, verbose HTTP logging, `gh codespace ports`, `gh agent-task view --log`, and `gh skill`, plus `gh skill update` repo-confusion and `gh codespace jupyter` localhost protections. Offline and local read-only verification still completes honestly with a warning when an older `gh` is installed.
+- **Event streaming (`gh event listen`, `gh event subscription`; `capabilities.event_listen`, `gh >= 2.98.0`):** Subscribe to and stream PR/repository events over SSE instead of tight API polling loops. **Idempotency note:** GitHub Event Streams may deliver the same event more than once; consumers and automation hooks must deduplicate or handle repeated deliveries idempotently.
+- **Isolated PR worktrees (`gh pr checkout --worktree`; `capabilities.pr_checkout_worktree`, `gh >= 2.100.0`):** Check out a pull request into a dedicated git worktree without disturbing uncommitted work in the main checkout.
+- **Comment file attachments (`gh pr comment --attach`, `gh issue comment --attach`; `capabilities.comment_attach`, `gh >= 2.100.0`):** Attach screenshots, logs, or verification artifacts directly when posting PR or issue comments.
+- **Issue artifacts (`gh issue artifact`):** Inspect and work with issue-attached artifacts directly from the CLI.
+- **Changed default on logout (`gh auth logout`; `capabilities.logout_revokes_oauth`, `gh >= 2.106.0`):** `gh auth logout` now revokes the selected account's GitHub CLI OAuth token remotely by default and clears saved HTTPS Git helper credentials before removing local auth config. Pass `--no-revoke` explicitly if you only want legacy local-only removal.
+- **Large Actions log lines (`gh run view`, `gh >= 2.106.0`):** Fixes truncation and loss on workflow log lines exceeding 64 KiB.
+- **Removed command (`gh repo garden`, removed in `gh 2.101.0`):** Do not invoke or suggest `gh repo garden` in scripts or recipes.
+
+### Adjacent Official Upstream MCP Surface (`github/github-mcp-server v2.3.0`)
+
+`github/github-mcp-server` (`v2.3.0`) is GitHub's official upstream MCP server. It is **not required by `legends-github`** and **ambient MCP remains off** for all `legends-github` workflows (which remain pure Python + `gh` CLI with zero ambient MCP tool bloat). Documented here strictly as an optional adjacent upstream surface when an operator explicitly enables it outside `legends-github`:
+
+- **Security alert update tools:** Native tools for updating Dependabot alerts, code-scanning alerts, and secret-scanning alerts.
+- **Experimental PR artifact tools:** Read/inspect pull-request artifacts through MCP tool calls.
+- **MCP Skills (`v2.2.0+`):** Server-advertised workflow skill bundles for MCP-native hosts.
+- **Code Mode typed schemas (`v2.0.0+`):** Structured, typed output schemas for Code Mode tool execution.
 
 ## EDR and Security Guardrails
 

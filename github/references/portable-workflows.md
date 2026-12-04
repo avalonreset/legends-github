@@ -134,6 +134,37 @@ Do not transmit private code, unpublished plans, or private repo names to public
 search/image services without authorization. Query public concepts when adequate.
 Do not add provider setup prompts to unrelated work.
 
+## Official GitHub CLI and adjacent upstream surfaces
+
+`verify` (`github/scripts/validate_setup.py`) checks the local `gh --version`
+output against the recommended security floor (`2.106.0`, which resolves 7
+advisories: `GHSA-45h6-2fh4-pr93`, `GHSA-4946-22jg-pg7m`, `GHSA-5v78-vjjq-j2fj`,
+`GHSA-3j6c-526c-w465`, `GHSA-q2rq-2r2v-2jm5`, `GHSA-mjfw-qpmw-c8p9`, and
+`GHSA-mrhx-xw2w-4289`). Local offline and read-only verification succeeds with
+an explicit warning and `gh_security_advisory` when an older `gh` is present.
+
+Gate newer `gh` workflows on the capability flags emitted by `verify`:
+
+- `event_listen` (`gh >= 2.98.0`): `gh event listen` and `gh event subscription`
+  stream repository/PR events over SSE without polling; handle deliveries
+  idempotently because events may be delivered more than once.
+- `pr_checkout_worktree` (`gh >= 2.100.0`): `gh pr checkout --worktree` checks
+  out a PR in an isolated worktree without modifying the active checkout.
+- `comment_attach` (`gh >= 2.100.0`): `gh pr comment --attach` and
+  `gh issue comment --attach` upload attachments directly with comments;
+  `gh issue artifact` inspects issue artifacts.
+- `logout_revokes_oauth` (`gh >= 2.106.0`): `gh auth logout` revokes the GitHub
+  CLI OAuth token remotely by default and clears saved HTTPS Git helper
+  credentials; pass `--no-revoke` for local-only logout.
+- Reliability and removals: `gh run view` (`>= 2.106.0`) fixes >64 KiB log line
+  truncation; `gh repo garden` was removed in `gh 2.101.0`.
+
+GitHub's official `github/github-mcp-server` (`v2.3.0`) provides an adjacent
+upstream MCP surface (Dependabot, code-scanning, and secret-scanning alert
+update tools, experimental PR artifact tools, MCP Skills, and Code Mode typed
+output schemas). It is optional and outside `legends-github`; ambient MCP
+remains off during `legends-github` runs.
+
 ## Verification and handoff
 
 Inspect the diff, preserve unrelated edits and credits, and check changed behavior.

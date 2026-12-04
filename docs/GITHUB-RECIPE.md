@@ -145,6 +145,16 @@ Domain examples include `license-guide.md`, `readme-framework.md`,
 Legacy examples are not current platform documentation or authorization to
 execute. Verify factual claims and adapt templates to the task.
 
+For official GitHub CLI (`gh v2.106.0+`) security floor checks, version-gated
+capabilities (`event_listen`, `pr_checkout_worktree`, `comment_attach`,
+`logout_revokes_oauth`), `gh` workflow changes (`gh event listen` idempotency,
+`gh pr checkout --worktree`, `gh pr/issue comment --attach`, `gh issue artifact`,
+`gh auth logout` OAuth revocation / `--no-revoke`, `gh run view` >64 KiB log
+fix, `gh repo garden` removal), and notes on the adjacent optional
+`github/github-mcp-server v2.3.0` surface (not required; ambient MCP remains
+off), see [docs/AGENT-RECIPE.md](AGENT-RECIPE.md) and
+[portable-workflows.md](../github/references/portable-workflows.md).
+
 Preserve license text, upstream acknowledgments, and provenance when rewriting
 content. Do not confuse this suite with similarly named GitHub CLI toolkits or
 import content with incompatible licensing.

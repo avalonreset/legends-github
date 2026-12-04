@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-03
+
+- Added cross-platform `gh --version` semver parsing (including dev, pre-release, and build metadata suffixes) in `github/scripts/github_runtime.py` and `github/scripts/validate_setup.py` / `verify`, enforcing a `MIN_RECOMMENDED_GH_VERSION = (2, 106, 0)` security floor covering 7 `cli/cli v2.106.0` advisories (`GHSA-45h6-2fh4-pr93`, `GHSA-4946-22jg-pg7m`, `GHSA-5v78-vjjq-j2fj`, `GHSA-3j6c-526c-w465`, `GHSA-q2rq-2r2v-2jm5`, `GHSA-mjfw-qpmw-c8p9`, `GHSA-mrhx-xw2w-4289`).
+- Emitted structured `gh_version`, `gh_min_recommended_version`, `gh_version_meets_security_floor`, `gh_security_advisory`, and version-gated `capabilities` (`event_listen`, `pr_checkout_worktree`, `comment_attach`, `logout_revokes_oauth`) while keeping offline/read-only verification non-fatal with explicit upgrade advisories.
+- Documented official GitHub CLI (`gh v2.106.0+`) workflows and changed defaults (`gh event listen` / `gh event subscription` idempotency, `gh pr checkout --worktree`, `gh pr/issue comment --attach`, `gh issue artifact`, `gh auth logout` OAuth revocation with `--no-revoke`, `gh run view` >64 KiB log fix, `gh repo garden` removal) alongside `github/github-mcp-server v2.3.0` as an optional adjacent upstream MCP surface in `docs/AGENT-RECIPE.md`, `docs/GITHUB-RECIPE.md`, and `github/references/portable-workflows.md`.
+- Synced `.legends-router-pin` and vendored `skills/cto-legends/SKILL.md` to canonical router commit `ff90a8bd234866f4dadd93405d58e67fa3ab82d7`, added `* text=auto eol=lf` to `.gitattributes`, and added hermetic unit tests for `gh --version` parsing and capability flags.
+
 ## [0.2.6] - 2026-11-22
 
 - Sync vendored `cto-legends` router skill pin (`69ddc4f68faa`), enforce LF line endings via `.gitattributes`, and standardize release artifact checksums.

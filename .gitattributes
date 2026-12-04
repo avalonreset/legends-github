@@ -1,3 +1,8 @@
+# Normalize line endings to LF across all platforms
+* text=auto eol=lf
+*.png binary
+*.webp binary
+
 # .gitattributes - GitHub Linguist overrides for accurate language detection
 #
 # This is a markdown-heavy skills project. Shell and PowerShell install scripts

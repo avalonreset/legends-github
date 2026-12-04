@@ -28,7 +28,7 @@ For measured demand and SERP research, install `requirements-dataforseo.txt` and
 
 | Helper Script | Flags | Purpose |
 | --- | --- | --- |
-| `github/scripts/validate_setup.py` | `--mode {portable,cli,api,both} --path PATH [--json]` | Validate Python 3.11+, Git, `gh`, and external cache readiness. |
+| `github/scripts/validate_setup.py` | `--mode {portable,cli,api,both} --path PATH [--json]` | Validate Python 3.11+, Git, `gh` version security floor/capabilities, and external cache readiness. |
 | `github/scripts/setup_dataforseo.py` | `--check`, `--json`, `--install` | Check or install pinned `legends-dataforseo` from `requirements-dataforseo.txt`. |
 | `github/scripts/render_banner.py` | `--title SLUG --subtitle-line LINE --font PATH --output-dir DIR` | Render 4096x1024 banner and 1024x256 preview into a fresh directory. |
 | `github/scripts/render_social_preview.py` | `--title SLUG --subtitle TEXT --font PATH --output PATH.png [--force]` | Render a 1280x640 social card (`--force` to overwrite). |
