@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from cache_state import write_repo_cache
-from github_runtime import repo_slug_from_git
+from github_runtime import normalize_release_rows, repo_slug_from_git
 from audit_evidence import LocalEvidence, build_findings, collect_git, collect_remote, infer_profile, observation, PROFILE_LABELS
 from audit_reports import build_evidence_action_plan, build_evidence_report
 from runtime_paths import repo_output_dir
@@ -423,9 +423,7 @@ def run_audit(repo_root: Path) -> AuditBundle:
     metadata_raw = remote["metadata"]["value"]
     readme, readme_path = load_readme(repo_root)
     file_map = build_file_map(repo_root)
-    releases = [{"tag": str(row.get("tagName") or ""), "title": str(row.get("name") or ""),
-                 "type": "Draft" if row.get("isDraft") else "Pre-release" if row.get("isPrerelease") else "Latest",
-                 "published": str(row.get("publishedAt") or "")} for row in remote["releases"]["value"] or []]
+    releases = normalize_release_rows(remote["releases"]["value"] or [])
     tags = git["tags"]["value"] or []
     recent_commit = git["recent_commit"]["value"] or ""
     repo_type = detect_repo_type(repo_root)

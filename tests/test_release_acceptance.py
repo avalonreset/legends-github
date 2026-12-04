@@ -1,5 +1,6 @@
 """Regressions for the concrete blockers found in the GeoGrid review."""
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'github/scripts'))
 import community_repo
+import empire_repo
 import legal_repo
 import meta_repo
 import release_repo
@@ -61,3 +63,73 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         for installer in ('install.ps1', 'install.sh',
                           'install-codex.ps1', 'install-codex.sh'):
             self.assertFalse((ROOT / installer).exists())
+
+    def test_empire_topic_sync_caps_at_20_and_skips_full_repos(self):
+        def make_repo(name, topics, score=90):
+            return {
+                'name': name,
+                'repo': f'owner/{name}',
+                'topics': list(topics),
+                'topics_count': len(topics),
+                'stars': 10,
+                'score': score,
+            }
+
+        repos = [
+            make_repo('core-a', ['core-one', 'core-two', 'core-three'], score=95),
+            make_repo('core-b', ['core-one', 'core-two', 'core-three'], score=94),
+            make_repo('already-full', [f'topic-{i}' for i in range(1, 21)], score=92),
+            make_repo('almost-full', [f'slot-{i}' for i in range(1, 20)], score=91),
+        ]
+        commands = empire_repo.repo_topic_sync_commands('owner', repos)
+        by_repo = {cmd['command'].split('repos/owner/')[1].split('/topics')[0]: cmd['command'] for cmd in commands}
+
+        self.assertNotIn('already-full', by_repo)
+        self.assertNotIn('core-a', by_repo)
+        self.assertNotIn('core-b', by_repo)
+        self.assertIn('almost-full', by_repo)
+        self.assertEqual(by_repo['almost-full'].count('-f names[]='), 20)
+        self.assertIn('"core-one"', by_repo['almost-full'])
+
+    def test_release_snapshot_diffs_from_latest_git_tag_not_untagged_changelog(self):
+        def git(cwd, *args):
+            proc = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git(root, 'init')
+            git(root, 'config', 'user.name', 'Test Maintainer')
+            git(root, 'config', 'user.email', 'maintainer@example.invalid')
+            (root / 'README.md').write_text('# Demo\n', encoding='utf-8')
+            (root / 'CHANGELOG.md').write_text('## [0.2.6] - 2026-11-22\n\n- Initial\n', encoding='utf-8')
+            git(root, 'add', '.')
+            git(root, 'commit', '-m', 'chore: release v0.2.6')
+            git(root, 'tag', 'v0.2.6')
+
+            # Simulate pre-tag release commit that bumps CHANGELOG to 0.3.0 before v0.3.0 tag exists.
+            (root / 'CHANGELOG.md').write_text(
+                '## [0.3.0] - 2026-12-03\n\n- Add gh CLI security checks\n\n## [0.2.6] - 2026-11-22\n\n- Initial\n',
+                encoding='utf-8',
+            )
+            git(root, 'add', 'CHANGELOG.md')
+            git(root, 'commit', '-m', 'feat: add gh CLI security checks')
+
+            fake_releases = [{'tag': 'v0.2.6', 'title': 'v0.2.6', 'type': 'Latest', 'published': '2026-11-22T00:00:00Z'}]
+            with (
+                patch.object(release_repo, 'read_repo_cache', return_value=None),
+                patch.object(release_repo, 'repo_slug_from_git', return_value='owner/demo'),
+                patch.object(release_repo, 'gh_release_rows', return_value=fake_releases),
+                patch.object(release_repo, 'gh_auth_ok', return_value=False),
+            ):
+                snapshot = release_repo.build_snapshot(root)
+                payload = release_repo.build_release_payload(root)
+
+        self.assertEqual(snapshot['latest_tag'], 'v0.2.6')
+        self.assertEqual(snapshot['latest_changelog_version'], '0.3.0')
+        self.assertEqual(snapshot['commits_since_release'], 1)
+        self.assertEqual(len(snapshot['commits']), 1)
+        self.assertIn('add gh CLI security checks', snapshot['commits'][0]['subject'])
+        self.assertEqual(payload['commits_since_release'], 1)
+        self.assertEqual(payload['release_verdict'], 'catch_up')
+        self.assertIn('Add gh CLI security checks', payload['release_notes'])

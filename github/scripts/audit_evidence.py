@@ -82,7 +82,7 @@ def collect_remote(repo_slug: str | None, collected_at: str) -> dict[str, dict[s
     metadata = command_observation(["gh", "repo", "view", slug, "--json", GITHUB_FIELDS],
                                    collected_at, json_result=True)
     releases = command_observation(["gh", "release", "list", "--repo", slug, "--limit", "5",
-                                   "--json", "tagName,name,isDraft,isPrerelease,publishedAt"],
+                                   "--json", "tagName,name,isDraft,isPrerelease,isLatest,publishedAt"],
                                   collected_at, json_result=True)
     if metadata["availability"] == "available" and not isinstance(metadata["value"], dict):
         metadata = observation(metadata["source"], collected_at, reason="invalid_response")

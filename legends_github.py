@@ -22,6 +22,7 @@ WORKFLOWS = {
     "readme": {"purpose": "Preview README improvements and reuse optional local artwork", "effects": ["local_artifacts", "optional_github_reads"], "mutation_flags": ["--write", "--generate-assets"]},
     "release": {"purpose": "Plan changelog and release preparation", "effects": ["local_artifacts", "optional_github_reads"], "mutation_flags": ["--write-files", "--create-release", "--publish"]},
     "empire": {"purpose": "Plan portfolio presentation", "effects": ["local_artifacts", "optional_github_reads"], "mutation_flags": ["--generate-avatar"]},
+    "lists": {"purpose": "Inspect, create, or synchronize GitHub Star Lists (UserList) via GraphQL", "effects": ["local_artifacts", "optional_github_reads"], "mutation_flags": ["--apply"]},
     "cache-status": {"purpose": "Inspect saved workflow evidence", "effects": ["local_reads"]},
 }
 
@@ -39,16 +40,16 @@ def main():
     if options.artifacts_dir:
         # Resolve the same repository root as the underlying workflow, even from a subfolder.
         sys.path.insert(0, str(ROOT / "github" / "scripts"))
-        from github_runtime import resolve_repo_root
+        from github_runtime import resolve_repo_root, safe_local_path
+        destination = safe_local_path(options.artifacts_dir).resolve()
         path_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
         path_parser.add_argument("--path", default=".")
         path_args, _ = path_parser.parse_known_args(args)
         target = resolve_repo_root(path_args.path)
         identity = hashlib.sha256(os.path.normcase(str(target)).encode()).hexdigest()[:16]
-        destination = options.artifacts_dir.expanduser().resolve()
         os.environ["GITHUB_AUDIT_DIR"] = str(destination / "repos" / identity)
         os.environ["LEGENDS_GITHUB_HOME"] = str(destination / "runtime")
-    if os.environ.get("LEGENDS_GITHUB_OFFLINE", "").strip().lower() in {"1", "true", "yes"} and any(flag in args for flag in ("--apply", "--create-release", "--publish")):
+    if os.environ.get("LEGENDS_GITHUB_OFFLINE", "").strip().lower() in {"1", "true", "yes"} and any(flag in args for flag in ("--apply", "--create-release", "--publish", "--execute")):
         print(json.dumps({"error": True, "message": "Remote mutation flags cannot be used with --offline."}))
         return 2
     if args in (["--help"], ["-h"]):

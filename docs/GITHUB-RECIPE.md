@@ -53,6 +53,7 @@ variables instead. `verify --mode api` remains a compatibility alias.
 | Make contribution and support usable | `community` | Existing workflows and maintainer capacity |
 | Prepare a reliable release | `release` | Tags, diff, package contents, tests |
 | Present or maintain related projects | `empire` | Owner scope, repo purpose, profile, shared users |
+| Curate or synchronize GitHub Star Lists | `lists` | GraphQL `UserList` state, star status, target repo set |
 | Upload and verify social preview artwork | `social-preview` plus supported host upload | Exact image, scoped file input, served-image comparison |
 
 Run the smallest relevant workflow for the objective. Domain background lives in
@@ -119,6 +120,7 @@ Mutation flags are interfaces, not substitutes for user authorization:
 | `meta` | Plan artifacts | `--apply` applies ready metadata commands |
 | `release` | `--write-files` prepares release files | `--create-release` creates a draft; `--publish` requests publication |
 | `empire` | Blueprint and profile draft | Follow-up commands need scoped authorization |
+| `lists` | Plan report and cache artifacts | `--apply` runs GraphQL list creation, starring, and membership sync |
 
 Use targeted edits when a full-file generator exceeds the requested scope or
 would overwrite curated content. Never push, publish, archive, change visibility,

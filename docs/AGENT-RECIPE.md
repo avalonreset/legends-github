@@ -25,6 +25,7 @@ python legends_github.py [--offline] [--artifacts-dir PATH] <workflow> [options]
 | Release | `python legends_github.py release --path /path/to/repo` | Plan changelog and release preparation | `--write-files`, `--create-release`, `--publish` |
 | Social Preview | `python legends_github.py social-preview --repo OWNER/REPO --image PATH --output OUT.json` | Prepare or verify (`--verify`) the 1280x640 social preview | `--verify` |
 | Portfolio | `python legends_github.py empire --path /path/to/repo` | Plan portfolio presentation across repositories | `--generate-avatar` |
+| Star Lists | `python legends_github.py lists --path /path/to/repo --name LIST` | Inspect, create, or synchronize GitHub Star Lists (`UserList`) via GraphQL | `--apply`, `--exact`, `--reorder` |
 | Cache Status | `python legends_github.py cache-status --path /path/to/repo` | Inspect saved workflow evidence and cache state | Read-only |
 | Setup Check | `python github/scripts/validate_setup.py --mode portable --path /path/to/repo --json` | Validate runtime, `git`, `gh` security floor/capabilities, and cache readiness | Read-only |
 | DataForSEO Setup | `python github/scripts/setup_dataforseo.py --check --json` | Check or `--install` pinned `legends-dataforseo` | `--install` |

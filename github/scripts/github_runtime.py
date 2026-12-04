@@ -141,6 +141,11 @@ def pillow_available() -> bool:
     return importlib.util.find_spec("PIL") is not None
 
 
+def dataforseo_available() -> bool:
+    """Return whether legends_dataforseo is importable in the current Python runtime."""
+    return importlib.util.find_spec("legends_dataforseo") is not None
+
+
 def run_command(args: list[str], cwd: Path | None = None, check: bool = True, timeout: float = 60) -> subprocess.CompletedProcess[str]:
     """Run a subprocess and return the completed process."""
     if offline_mode() and Path(args[0]).stem.lower() == "gh":
@@ -385,6 +390,31 @@ def gh_repo_view(repo_slug: str) -> dict[str, Any] | None:
         return None
 
 
+def normalize_release_rows(payload: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Normalize `gh release list --json` rows with accurate Latest vs Release labels."""
+    releases: list[dict[str, str]] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        if row.get("isDraft"):
+            release_type = "Draft"
+        elif row.get("isPrerelease"):
+            release_type = "Pre-release"
+        elif row.get("isLatest"):
+            release_type = "Latest"
+        else:
+            release_type = "Release"
+        releases.append(
+            {
+                "tag": str(row.get("tagName") or "").strip(),
+                "title": str(row.get("name") or "").strip(),
+                "type": release_type,
+                "published": str(row.get("publishedAt") or "").strip(),
+            }
+        )
+    return releases
+
+
 def gh_release_rows(repo_slug: str, limit: int = 5) -> list[dict[str, str]]:
     """Fetch a short release listing via gh."""
     slug = valid_repo_slug(repo_slug)
@@ -400,7 +430,7 @@ def gh_release_rows(repo_slug: str, limit: int = 5) -> list[dict[str, str]]:
             "--limit",
             str(int(limit)),
             "--json",
-            "tagName,name,isDraft,isPrerelease,publishedAt",
+            "tagName,name,isDraft,isPrerelease,isLatest,publishedAt",
         ],
         check=False,
     )
@@ -410,18 +440,9 @@ def gh_release_rows(repo_slug: str, limit: int = 5) -> list[dict[str, str]]:
         payload = json.loads(result.stdout)
     except json.JSONDecodeError:
         return []
-    releases: list[dict[str, str]] = []
-    for row in payload:
-        release_type = "Draft" if row.get("isDraft") else "Pre-release" if row.get("isPrerelease") else "Latest"
-        releases.append(
-            {
-                "tag": str(row.get("tagName") or "").strip(),
-                "title": str(row.get("name") or "").strip(),
-                "type": release_type,
-                "published": str(row.get("publishedAt") or "").strip(),
-            }
-        )
-    return releases
+    if not isinstance(payload, list):
+        return []
+    return normalize_release_rows(payload)
 
 
 def git_recent_commit(repo_root: Path) -> str:

@@ -19,6 +19,7 @@ from community_repo import run_community, write_community_artifacts
 from empire_repo import run_empire, write_empire_artifacts
 from github_runtime import resolve_repo_root, offline_mode
 from legal_repo import run_legal, write_legal_artifacts
+from lists_repo import run_lists, write_lists_artifacts
 from meta_repo import run_meta, write_meta_artifacts
 from readme_repo import run_readme, write_readme_artifacts
 from release_repo import run_release, write_release_artifacts
@@ -82,12 +83,13 @@ def run_cache_status(args: argparse.Namespace) -> dict:
         "readme_data": read_repo_cache(repo_root, "readme-data.json"),
         "releases_data": read_repo_cache(repo_root, "releases-data.json"),
         "empire_data": read_repo_cache(repo_root, "empire-data.json"),
+        "lists_data": read_repo_cache(repo_root, "lists-data.json"),
         "discovery_data": read_repo_cache(repo_root, "discovery-data.json"),
         "runtime_paths": runtime_paths_payload(repo_root),
     }
     payload["ready"] = any(
         payload[key] is not None
-        for key in ("repo_context", "audit_data", "seo_data", "legal_data", "community_data", "meta_data", "readme_data", "releases_data", "empire_data", "discovery_data")
+        for key in ("repo_context", "audit_data", "seo_data", "legal_data", "community_data", "meta_data", "readme_data", "releases_data", "empire_data", "lists_data", "discovery_data")
     )
     return payload
 
@@ -350,6 +352,56 @@ def run_empire_command(args: argparse.Namespace) -> dict:
     return payload
 
 
+def run_lists_command(args: argparse.Namespace) -> dict:
+    """Inspect, plan, or synchronize GitHub Star Lists via GraphQL."""
+    repo_root = resolve_repo_root(args.path)
+    bundle = run_lists(
+        repo_root,
+        username=args.username,
+        name=args.name,
+        description=args.description,
+        private=args.private,
+        repos=args.repo,
+        prefixes=args.prefix,
+        excludes=args.exclude,
+        from_catalog=args.from_catalog,
+        exact=args.exact,
+        star_missing=not args.no_star_missing,
+        reorder=args.reorder,
+        apply=args.apply,
+    )
+    artifacts = write_lists_artifacts(repo_root, bundle)
+    payload = {
+        "operation": "lists",
+        "status": "ok",
+        "repo_root": str(repo_root),
+        "owner": bundle.lists_data["owner"],
+        "viewer": bundle.lists_data["viewer"],
+        "mode": bundle.lists_data["mode"],
+        "applied": bundle.lists_data["applied"],
+        "lists": bundle.lists_data["lists"],
+        "target_list": bundle.lists_data["target_list"],
+        "planned_mutations": bundle.lists_data["planned_mutations"],
+        "actions_executed": bundle.lists_data["actions_executed"],
+        "warnings": bundle.lists_data["warnings"],
+        "blocked": bundle.lists_data["blocked"],
+        "artifacts": artifacts,
+        "runtime_paths": runtime_paths_payload(repo_root),
+    }
+    append_run_cache(
+        operation="headless-lists",
+        summary=f"GitHub Star Lists ({bundle.lists_data['mode']}) for {bundle.lists_data['owner']}",
+        metadata={
+            "repo_root": str(repo_root),
+            "owner": bundle.lists_data["owner"],
+            "mode": bundle.lists_data["mode"],
+            "applied": bundle.lists_data["applied"],
+            "total_lists": len(bundle.lists_data["lists"]),
+        },
+    )
+    return payload
+
+
 def run_discover_command(args: argparse.Namespace) -> dict:
     repo_root = resolve_repo_root(args.path)
     payload = run_discovery(repo_root, audience=args.audience, category=args.category, competitors=args.competitor)
@@ -426,6 +478,21 @@ def build_parser() -> argparse.ArgumentParser:
     empire.add_argument("--username", default="", help="Explicit GitHub owner/login to analyze")
     empire.add_argument("--generate-avatar", action="store_true", help="Reuse or convert a supplied local avatar; no image provider is called")
 
+    lists = sub.add_parser("lists", help="Inspect, create, or synchronize GitHub Star Lists (UserList) via GraphQL")
+    lists.add_argument("--path", default=".", help="Repo root or a path inside the repo")
+    lists.add_argument("--username", default="", help="Explicit GitHub owner/login to inspect or pull candidate repos from")
+    lists.add_argument("--name", default="", help="Target Star List name or slug (for example: cto-legends)")
+    lists.add_argument("--description", default="", help="Optional description for the target Star List")
+    lists.add_argument("--private", action="store_true", help="Create or update the target Star List as private")
+    lists.add_argument("--repo", action="append", default=[], help="Explicit target repository (OWNER/REPO or REPO) in top-to-bottom order; repeatable")
+    lists.add_argument("--prefix", action="append", default=[], help="Include public owner repositories matching this name prefix; repeatable")
+    lists.add_argument("--exclude", action="append", default=[], help="Exclude specific repository name or OWNER/REPO; repeatable")
+    lists.add_argument("--from-catalog", action="store_true", help="Load canonical cto-legends + module list from cto_legends/catalog.json under --path")
+    lists.add_argument("--exact", action="store_true", help="Remove repositories from the target list that are outside the desired set while preserving other lists")
+    lists.add_argument("--no-star-missing", action="store_true", help="Skip automatically starring unstarred target repositories when --apply is set")
+    lists.add_argument("--reorder", action="store_true", help="Re-add target items in desired order to align Star List display order")
+    lists.add_argument("--apply", action="store_true", help="Execute GraphQL list creation, starring, and item assignment mutations")
+
     cache_status = sub.add_parser("cache-status", help="Show current .github-audit cache state")
     cache_status.add_argument("--path", default=".", help="Repo root or a path inside the repo")
 
@@ -441,7 +508,7 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
 
-    if offline_mode() and any(getattr(args, name, False) for name in ("apply", "create_release", "publish")):
+    if offline_mode() and any(getattr(args, name, False) for name in ("apply", "create_release", "publish", "execute")):
         print(json.dumps({"error": True, "message": "Remote mutation flags cannot be used with offline mode."}))
         return 2
 
@@ -460,6 +527,7 @@ def main() -> int:
         "readme": run_readme_command,
         "release": run_release_command,
         "empire": run_empire_command,
+        "lists": run_lists_command,
         "cache-status": run_cache_status,
     }
     try:

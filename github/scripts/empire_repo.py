@@ -19,6 +19,8 @@ from runtime_paths import repo_output_dir
 from seo_repo import normalize_topic, topic_names
 
 
+MAX_GITHUB_TOPICS = 20
+
 GENERIC_TOPICS = {
     "open-source",
     "opensource",
@@ -616,8 +618,11 @@ def repo_topic_sync_commands(owner: str, repos: list[dict[str, Any]]) -> list[di
     core_topics = [topic for topic in dominant_topics(repos)[:3]]
     commands: list[dict[str, Any]] = []
     for repo in featured_repos(repos)[:4]:
-        target_topics = list(dict.fromkeys([*repo["topics"], *core_topics]))
-        if target_topics == repo["topics"] or not repo["repo"]:
+        existing_topics = list(dict.fromkeys(repo["topics"]))
+        if not repo["repo"] or len(existing_topics) >= MAX_GITHUB_TOPICS:
+            continue
+        target_topics = list(dict.fromkeys([*existing_topics, *core_topics]))[:MAX_GITHUB_TOPICS]
+        if target_topics == existing_topics:
             continue
         topic_flags = " ".join(f"-f names[]={quote_shell(topic)}" for topic in target_topics)
         command = f"gh api repos/{owner}/{repo['name']}/topics -X PUT {topic_flags}"
@@ -831,6 +836,18 @@ def build_empire_payload(repo_root: Path, username: str) -> tuple[dict[str, Any]
                 "Create profile README repo",
                 command,
                 "Create the special profile README repository.",
+                ready=can_mutate_owner,
+                blocked_reason=None if can_mutate_owner else "GitHub auth is missing or does not match the portfolio owner.",
+            )
+        )
+    if owner and len(repos) > 1:
+        list_name = local_repo["name"] if local_repo["name"] != owner else f"{owner}-ecosystem"
+        list_cmd = f"python legends_github.py lists --username {owner} --name {quote_shell(list_name)} --apply"
+        profile_commands.append(
+            command_entry(
+                "Sync ecosystem GitHub Star List",
+                list_cmd,
+                "Group public ecosystem repositories into a single public GitHub Star List via GraphQL.",
                 ready=can_mutate_owner,
                 blocked_reason=None if can_mutate_owner else "GitHub auth is missing or does not match the portfolio owner.",
             )

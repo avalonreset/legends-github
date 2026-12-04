@@ -64,9 +64,176 @@ class RuntimeSafetyTests(unittest.TestCase):
         self.assertFalse(json.loads(p.stdout)["requires_llm_provider"])
 
     def test_offline_rejects_remote_mutation(self):
-        p = subprocess.run([sys.executable, str(ROOT/"legends_github.py"), "--offline", "meta", "--apply"], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 2)
-        self.assertTrue(json.loads(p.stdout)["error"])
+        cases = [
+            ["--offline", "meta", "--apply"],
+            ["--offline", "release", "--create-release"],
+            ["--offline", "release", "--publish"],
+            ["--offline", "research", "--path", str(ROOT), "--keyword", "github seo", "--execute", "--confirm-cost-usd", "1.0"],
+        ]
+        for args in cases:
+            with self.subTest(args=args):
+                p = subprocess.run([sys.executable, str(ROOT / "legends_github.py"), *args], capture_output=True, text=True)
+                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                self.assertTrue(json.loads(p.stdout)["error"])
+
+        env = dict(os.environ)
+        env["LEGENDS_GITHUB_OFFLINE"] = "1"
+        p_headless = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "github" / "scripts" / "run_headless.py"),
+                "research",
+                "--path",
+                str(ROOT),
+                "--keyword",
+                "github seo",
+                "--execute",
+                "--confirm-cost-usd",
+                "1.0",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(p_headless.returncode, 2, p_headless.stdout + p_headless.stderr)
+        self.assertTrue(json.loads(p_headless.stdout)["error"])
+
+    def test_artifacts_dir_rejects_symlink_or_junction(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            target_dir = base / "target"
+            target_dir.mkdir()
+            link_dir = base / "artifacts-link"
+            if os.name == "nt":
+                created = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link_dir), str(target_dir)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(created.returncode, 0, created.stderr)
+            else:
+                link_dir.symlink_to(target_dir, target_is_directory=True)
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "legends_github.py"),
+                    "--offline",
+                    "--artifacts-dir",
+                    str(link_dir),
+                    "verify",
+                    "--path",
+                    str(ROOT),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["error"])
+            self.assertRegex(payload["message"].lower(), r"symlink|junction|reparse")
+            self.assertEqual(list(target_dir.iterdir()), [])
+
+    def test_gh_release_rows_and_audit_label_only_actual_latest_release(self):
+        import audit_evidence
+        import audit_repo
+
+        raw_rows = [
+            {"tagName": "v0.3.0-rc1", "name": "RC 1", "isDraft": False, "isPrerelease": True, "isLatest": False, "publishedAt": "2026-12-03T00:00:00Z"},
+            {"tagName": "v0.2.6", "name": "v0.2.6", "isDraft": False, "isPrerelease": False, "isLatest": True, "publishedAt": "2026-11-22T00:00:00Z"},
+            {"tagName": "v0.2.5", "name": "v0.2.5", "isDraft": False, "isPrerelease": False, "isLatest": False, "publishedAt": "2026-11-21T00:00:00Z"},
+            {"tagName": "v0.2.4", "name": "Draft", "isDraft": True, "isPrerelease": False, "isLatest": False, "publishedAt": ""},
+        ]
+        with (
+            patch.object(github_runtime, "gh_auth_ok", return_value=True),
+            patch.object(
+                github_runtime,
+                "run_command",
+                return_value=subprocess.CompletedProcess(["gh"], 0, json.dumps(raw_rows), ""),
+            ) as mock_run,
+        ):
+            rows = github_runtime.gh_release_rows("avalonreset/legends-github", limit=5)
+        self.assertIn("isLatest", " ".join(mock_run.call_args.args[0]))
+        self.assertEqual(
+            [(r["tag"], r["type"]) for r in rows],
+            [
+                ("v0.3.0-rc1", "Pre-release"),
+                ("v0.2.6", "Latest"),
+                ("v0.2.5", "Release"),
+                ("v0.2.4", "Draft"),
+            ],
+        )
+
+        # Verify audit_evidence queries isLatest and audit_repo preserves exact labels.
+        with (
+            patch.dict(os.environ, {"LEGENDS_GITHUB_OFFLINE": "0"}),
+            patch.object(audit_evidence, "have_command", return_value=True),
+            patch.object(
+                audit_evidence,
+                "run_command",
+                side_effect=[
+                    subprocess.CompletedProcess(["gh"], 0, "ok", ""),
+                    subprocess.CompletedProcess(["gh"], 0, "{}", ""),
+                    subprocess.CompletedProcess(["gh"], 0, json.dumps(raw_rows), ""),
+                ],
+            ) as audit_run,
+        ):
+            remote = audit_evidence.collect_remote("avalonreset/legends-github", "2026-12-03T00:00:00Z")
+        release_cmd = audit_run.call_args_list[2].args[0]
+        self.assertIn("isLatest", " ".join(release_cmd))
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+            git_obs = {
+                "tags": audit_evidence.observation("git:tags", "2026-12-03T00:00:00Z", ["v0.2.6"]),
+                "recent_commit": audit_evidence.observation("git:commit", "2026-12-03T00:00:00Z", "2026-12-03T00:00:00Z"),
+            }
+            with (
+                patch.object(audit_repo, "repo_slug_from_git", return_value="avalonreset/legends-github"),
+                patch.object(audit_repo, "collect_remote", return_value=remote),
+                patch.object(audit_repo, "collect_git", return_value=git_obs),
+            ):
+                bundle = audit_repo.run_audit(repo)
+        self.assertEqual(
+            [(r["tag"], r["type"]) for r in bundle.audit_data["releases"]],
+            [
+                ("v0.3.0-rc1", "Pre-release"),
+                ("v0.2.6", "Latest"),
+                ("v0.2.5", "Release"),
+                ("v0.2.4", "Draft"),
+            ],
+        )
+
+    def test_dataforseo_runtime_ready_tracks_python_package_not_node(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ,
+            {
+                "LEGENDS_GITHUB_OFFLINE": "1",
+                "LEGENDS_GITHUB_HOME": str(Path(root) / "state"),
+                "GITHUB_AUDIT_DIR": str(Path(root) / "cache"),
+            },
+        ):
+            # Node/npx present but legends_dataforseo absent -> False.
+            with (
+                patch.object(validate_setup, "have_command", side_effect=lambda name: name in {"git", "node", "npx"}),
+                patch.object(validate_setup, "repo_slug_from_git", return_value=None),
+                patch.object(validate_setup, "pillow_available", return_value=False),
+                patch.object(validate_setup, "dataforseo_available", return_value=False),
+            ):
+                absent = validate_setup.validate_setup(Path(root), mode="portable")
+            self.assertTrue(absent["ready"])
+            self.assertFalse(absent["capabilities"]["dataforseo_runtime_ready"])
+            self.assertTrue(any(c["label"] == "Node.js installed" for c in absent["checks"]))
+
+            # Node/npx absent but legends_dataforseo present -> True.
+            with (
+                patch.object(validate_setup, "have_command", side_effect=lambda name: name == "git"),
+                patch.object(validate_setup, "repo_slug_from_git", return_value=None),
+                patch.object(validate_setup, "pillow_available", return_value=False),
+                patch.object(validate_setup, "dataforseo_available", return_value=True),
+            ):
+                present = validate_setup.validate_setup(Path(root), mode="portable")
+            self.assertTrue(present["ready"])
+            self.assertTrue(present["capabilities"]["dataforseo_runtime_ready"])
 
     def test_validators_reject_option_injection_and_traversal(self):
         self.assertEqual(github_runtime.valid_repo_slug("avalonreset/legends-github"), "avalonreset/legends-github")

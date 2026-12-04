@@ -19,6 +19,7 @@ from github_runtime import (
     GH_SECURITY_ADVISORIES_FIXED_IN_FLOOR,
     MIN_RECOMMENDED_GH_VERSION,
     MIN_RECOMMENDED_GH_VERSION_STR,
+    dataforseo_available,
     gh_auth_ok,
     gh_capabilities_for_version,
     gh_cli_version,
@@ -47,6 +48,7 @@ def validate_setup(repo_root: Path, mode: str = "portable", allow_missing_gh_aut
     dataforseo_helper = SCRIPT_DIR / "setup_dataforseo.py"
     headless_runner = SCRIPT_DIR / "run_headless.py"
     pillow_ready = pillow_available()
+    dataforseo_ready = dataforseo_available()
     gh_installed = have_command("gh")
     gh_version_info = gh_cli_version() if gh_installed else None
     gh_version_str = gh_version_info["version"] if gh_version_info else None
@@ -80,6 +82,7 @@ def validate_setup(repo_root: Path, mode: str = "portable", allow_missing_gh_aut
             checks.append(_check("GitHub CLI authenticated", auth_ok, "gh auth status"))
 
     checks.append(_check("Pillow available", pillow_ready, "PIL import" if pillow_ready else "not found"))
+    checks.append(_check("DataForSEO package available", dataforseo_ready, "legends_dataforseo import" if dataforseo_ready else "not found"))
     checks.append(_check("DataForSEO setup helper present", dataforseo_helper.exists(), str(dataforseo_helper)))
     checks.append(_check("Headless runner present", headless_runner.exists(), str(headless_runner)))
 
@@ -118,7 +121,7 @@ def validate_setup(repo_root: Path, mode: str = "portable", allow_missing_gh_aut
             "github_cli_ready": gh_installed,
             "github_metadata_ready": auth_ok and bool(repo_slug),
             "local_headless_ready": ready,
-            "dataforseo_runtime_ready": have_command("node") and have_command("npx"),
+            "dataforseo_runtime_ready": dataforseo_ready,
             "dataforseo_setup_ready": dataforseo_helper.exists(),
             **gh_caps,
         },

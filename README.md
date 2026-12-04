@@ -3,7 +3,7 @@
 [![release](https://img.shields.io/github/v/release/avalonreset/legends-github?label=release&sort=date&style=flat-square&labelColor=000000&color=ff0000)](https://github.com/avalonreset/legends-github/releases/latest)
 [![checks](https://img.shields.io/github/actions/workflow/status/avalonreset/legends-github/ci.yml?branch=main&label=checks&style=flat-square&labelColor=000000)](https://github.com/avalonreset/legends-github/actions/workflows/ci.yml)
 [![python](https://img.shields.io/badge/python-3.11%2B-000000?style=flat-square&labelColor=000000&color=ff0000)](github/requirements.txt)
-[![workflows](https://img.shields.io/badge/workflows-13%20repo%20%2B%20seo%20%2B%20release-000000?style=flat-square&labelColor=000000&color=ff0000)](legends_github.py)
+[![workflows](https://img.shields.io/badge/workflows-repo%20%2B%20seo%20%2B%20release-000000?style=flat-square&labelColor=000000&color=ff0000)](legends_github.py)
 [![license](https://img.shields.io/github/license/avalonreset/legends-github?label=license&style=flat-square&labelColor=000000&color=666666)](LICENSE)
 
 **GitHub repository audit, release readiness, DataForSEO 20-topic SEO discovery, non-destructive README scoring, and 1280x640 Open Graph social preview pixel-parity CLI (`legends_github.py`) for coding agents.**
@@ -14,7 +14,7 @@
 Install or update legends-github via cto-legends (https://github.com/avalonreset/cto-legends): run `cto-legends install legends-github --apply`, then `cto-legends handoff legends-github` and follow the returned JSON recipe to verify `legends_github.py`.
 ```
 
-![Three Pillars: 13 clean-tree workflows, 20-topic & SERP discovery, Preservation & pixel parity](assets/cards/r1/slot-2-three-pillars.svg)
+![Three Pillars: Clean-tree workflows, 20-topic & SERP discovery, Preservation & pixel parity](assets/cards/r1/slot-2-three-pillars.svg)
 
 ## Why `legends-github` exists
 
@@ -24,7 +24,7 @@ Ask an unguided coding agent or generic repo linter to "clean up our GitHub repo
 2. **Clobbered READMEs and dirty working trees:** Template-driven README generators overwrite custom hero banners, SVG architecture cards, and video embeds with generic boilerplate, while audit scripts dump untracked `.github-audit` folders and `.gitignore` edits straight into your repository root.
 3. **False offline audit failures and unverified social cards:** Naive checklists treat offline mode or unauthenticated `gh` sessions as missing repository files, and assume a browser file-picker click updated your Open Graph social card without verifying whether GitHub's CDN is still serving a stale cache or default avatar.
 
-`legends-github` replaces guesswork with 13 evidence-backed workflows (`audit`, `research`, `seo`, `meta`, `readme`, `discover`, `social-preview`, `release`, `community`, `legal`, `empire`, `verify`, and `cache-status`). Every diagnostic report and cache file is isolated outside your repository working tree (`~/.legends-github/repos/<hash>` or `--artifacts-dir`), existing README layouts are evaluated in non-destructive preservation mode, and live Open Graph cards are verified pixel-for-pixel via GitHub GraphQL.
+`legends-github` replaces guesswork with evidence-backed workflows (`audit`, `research`, `seo`, `meta`, `readme`, `discover`, `social-preview`, `release`, `community`, `legal`, `empire`, `lists`, `verify`, and `cache-status`). Every diagnostic report and cache file is isolated outside your repository working tree (`~/.legends-github/repos/<hash>` or `--artifacts-dir`), existing README layouts are evaluated in non-destructive preservation mode, and live Open Graph cards are verified pixel-for-pixel via GitHub GraphQL.
 
 ## Ask in plain english
 
@@ -50,14 +50,14 @@ Instead of guessing keywords from filenames, `legends-github` pairs local reposi
 - **20-slot commercial topic synthesis (`seo`, `meta`):** Ranks secondary keywords by verified monthly search volume and commercial CPC (`cpc`, `competition_level`), checks whether `github.com` repositories already rank in Google's top 10 (`github_in_serp`, `github_serp_position`), strips low-value build filler (`vite`, `webpack`, `eslint`, `prospecting`), and prevents vendored router pins (`skills/cto-legends/SKILL.md`) from misclassifying CLIs or applications as skills.
 - **Organic discovery & 14-day traffic baseline (`discover`):** Builds an evidence-backed discovery plan covering reproducible first results, workload cost transparency, dated competitor comparison matrices, and 14-day `gh api` views, clones, referrers, and release download baselines.
 
-### 3. The 13 repository workflows (`legends_github.py`)
+### 3. Repository workflows (`legends_github.py`)
 
 | Surface | Workflows | What It Does |
 | :--- | :--- | :--- |
 | **Health & Readiness** | `verify`, `audit`, `cache-status` | Validate Python 3.11+, `git`, `gh`, and cache readiness (`verify`), collect 4-state repository findings (`audit`), and inspect isolated external cache artifacts (`cache-status`). |
 | **Search Demand & Metadata** | `research`, `seo`, `meta`, `discover` | Collect bounded DataForSEO keyword and SERP demand (`research`), synthesize 20 clean GitHub topics and About descriptions (`seo`), apply via `gh repo edit` (`meta --apply`), and plan organic discovery (`discover`). |
 | **README & Social Preview** | `readme`, `social-preview` | Score or scaffold READMEs in non-destructive preservation mode (`readme`) and validate 1280x640 Open Graph cards with post-upload GitHub GraphQL pixel-parity verification (`social-preview --verify`). |
-| **Governance, Releases & Portfolio** | `legal`, `community`, `release`, `empire` | Inventory `LICENSE`, `SECURITY.md`, `CITATION.cff`, and third-party notices without inventing legal claims (`legal`), scaffold contributor health files (`community`), gate semver tags and changelogs (`release`), and align multi-repo portfolios (`empire`). |
+| **Governance, Releases & Portfolio** | `legal`, `community`, `release`, `empire`, `lists` | Inventory `LICENSE`, `SECURITY.md`, `CITATION.cff`, and third-party notices without inventing legal claims (`legal`), scaffold contributor health files (`community`), gate semver tags and changelogs (`release`), align multi-repo portfolios (`empire`), and inspect or synchronize GitHub Star Lists via GraphQL (`lists`). |
 
 ## Ad-hoc repo scripts vs `legends-github`
 
@@ -66,7 +66,7 @@ Instead of guessing keywords from filenames, `legends-github` pairs local reposi
 ## Quick start
 
 ```sh
-# 1. Inspect the machine-readable 13-workflow capability contract and check local readiness
+# 1. Inspect the machine-readable workflow capability contract and check local readiness
 python legends_github.py capabilities
 python legends_github.py --offline --artifacts-dir ./review-output verify --path /path/to/your/repo
 
@@ -120,8 +120,8 @@ python legends_github.py capabilities
 <details>
 <summary><strong>Repository layout, verification, and disclaimer</strong></summary>
 
-- [`legends_github.py`](legends_github.py): Portable CLI entrypoint and 13-workflow capability registry.
-- [`github/scripts/`](github/scripts): Deterministic Python workflows (`audit_repo.py`, `audit_evidence.py`, `seo_repo.py`, `seo_research.py`, `research_dataforseo.py`, `meta_repo.py`, `readme_repo.py`, `discovery_repo.py`, `release_repo.py`, `community_repo.py`, `legal_repo.py`, `empire_repo.py`, `social_preview.py`).
+- [`legends_github.py`](legends_github.py): Portable CLI entrypoint and workflow capability registry.
+- [`github/scripts/`](github/scripts): Deterministic Python workflows (`audit_repo.py`, `audit_evidence.py`, `seo_repo.py`, `seo_research.py`, `research_dataforseo.py`, `meta_repo.py`, `readme_repo.py`, `discovery_repo.py`, `release_repo.py`, `community_repo.py`, `legal_repo.py`, `empire_repo.py`, `lists_repo.py`, `social_preview.py`).
 - [`github/references/`](github/references): Rubrics, evidence contracts, banner and social-preview SOPs, and SEO guides.
 - [`skills/cto-legends/SKILL.md`](skills/cto-legends/SKILL.md): Pinned copy of the central [`cto-legends`](https://github.com/avalonreset/cto-legends) router skill.
 

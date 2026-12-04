@@ -613,7 +613,7 @@ def build_snapshot(repo_root: Path) -> dict[str, Any]:
     releases = gh_release_rows(repo_slug, limit=10) if valid_repo_slug(repo_slug) else []
     latest_release = valid_git_ref(releases[0]["tag"]) if releases else ""
     baseline = highest_version(latest_release, latest_tag, latest_changelog_version)
-    rev_range = valid_git_ref(f"{display_version(baseline)}..HEAD") if baseline else None
+    rev_range = valid_git_ref(f"{latest_tag}..HEAD") if latest_tag else None
     commits = git_commit_log(repo_root, rev_range=rev_range)
     workflows = list_workflows(repo_root)
     registry = detect_registry(repo_root)
@@ -640,7 +640,7 @@ def build_snapshot(repo_root: Path) -> dict[str, Any]:
         "latest_release_type": releases[0]["type"] if releases else "",
         "latest_release_date": latest_release_date,
         "commits": commits,
-        "commits_since_release": len(commits) if baseline else git_commit_count(repo_root),
+        "commits_since_release": len(commits) if rev_range else git_commit_count(repo_root),
         "total_commit_count": git_commit_count(repo_root),
         "first_commit_date": first_commit_date,
         "workflow_files": workflows,
