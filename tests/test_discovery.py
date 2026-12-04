@@ -139,7 +139,12 @@ class DiscoveryTests(unittest.TestCase):
         try:
             (self.root / "docs").symlink_to(outside, target_is_directory=True)
         except OSError as error:
-            self.skipTest(f"Symlink unavailable: {type(error).__name__}")
+            if os.name == "nt":
+                import _winapi
+
+                _winapi.CreateJunction(str(outside), str(self.root / "docs"))
+            else:
+                self.skipTest(f"Symlink unavailable: {type(error).__name__}")
         plan = run_discovery(self.root)
         self.assertNotIn("OUTSIDE_SENTINEL", json.dumps(plan))
         self.assertFalse(any(row["kind"] == "documentation" for row in plan["evidence_inventory"]))

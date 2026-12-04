@@ -13,7 +13,7 @@ from typing import Any
 
 from audit_repo import detect_repo_type, load_readme, slugify
 from cache_state import read_repo_cache, write_repo_cache
-from github_runtime import gh_auth_ok, gh_repo_view, repo_slug_from_git, run_command, valid_owner, valid_repo_slug
+from github_runtime import _safe_path, gh_auth_ok, gh_repo_view, repo_slug_from_git, run_command, valid_owner, valid_repo_slug
 from local_assets import AssetPreparationError, convert_to_jpeg
 from runtime_paths import repo_output_dir
 from seo_repo import normalize_topic, topic_names
@@ -131,7 +131,7 @@ def gh_repo_list(owner: str) -> list[dict[str, Any]]:
         ]
     )
     result = run_command(
-        ["gh", "repo", "list", cleaned_owner, "--visibility", "public", "--limit", "100", "--json", fields],
+        ["gh", "repo", "list", "--visibility", "public", "--limit", "100", "--json", fields, "--", cleaned_owner],
         check=False,
     )
     if result.returncode != 0:
@@ -255,6 +255,7 @@ def build_local_repo_entry(repo_root: Path) -> dict[str, Any]:
         "updated_at": updated_at,
         "updated_days": days_since_iso(updated_at),
         "is_archived": bool((metadata or {}).get("isArchived") or False),
+        "visibility": safe_text(str((metadata or {}).get("visibility") or "")).lower(),
         "audit_score": int(cached_audit.get("overall_score") or 0),
         "readme_first_paragraph": first_paragraph(readme_text),
         "repo_type": safe_text(str(cached_context.get("repo_type") or detect_repo_type(repo_root))),
@@ -283,6 +284,7 @@ def build_remote_repo_entry(row: dict[str, Any]) -> dict[str, Any]:
         "updated_at": updated_at,
         "updated_days": days_since_iso(updated_at),
         "is_archived": bool(row.get("isArchived") or False),
+        "visibility": "public",
         "audit_score": 0,
         "readme_first_paragraph": "",
         "repo_type": "",
@@ -790,6 +792,37 @@ def biggest_gap(repos: list[dict[str, Any]], branding: dict[str, Any], profile_r
     return "missing cross-links and topic authority between related repos"
 
 
+def ecosystem_list_command(repo_root: Path, owner: str, repos: list[dict[str, Any]]) -> str | None:
+    """Build an explicit, runnable lists --apply command for the owner's public ecosystem repos."""
+    clean_owner = valid_owner(owner)
+    if not clean_owner:
+        return None
+    catalog_path = repo_root / "cto_legends" / "catalog.json"
+    module_marker = repo_root / ".legends-module"
+    has_catalog = _safe_path(catalog_path, root=repo_root) and catalog_path.is_file()
+    has_module_marker = _safe_path(module_marker, root=repo_root) and module_marker.is_file()
+    list_name = "cto-legends" if (has_catalog or has_module_marker) else f"{clean_owner}-ecosystem"
+    if has_catalog:
+        selector = "--from-catalog"
+    else:
+        selected_slugs: list[str] = []
+        seen_slugs: set[str] = set()
+        for repo in repos:
+            if repo.get("is_archived"):
+                continue
+            visibility = str(repo.get("visibility") or "public").strip().lower()
+            if visibility != "public":
+                continue
+            slug = valid_repo_slug(str(repo.get("repo") or ""))
+            if slug and slug.lower() not in seen_slugs:
+                seen_slugs.add(slug.lower())
+                selected_slugs.append(slug)
+        if not selected_slugs:
+            return None
+        selector = " ".join(f"--repo {slug}" for slug in selected_slugs)
+    return f"python legends_github.py lists --username {clean_owner} --name={quote_shell(list_name)} {selector} --apply"
+
+
 def build_empire_payload(repo_root: Path, username: str) -> tuple[dict[str, Any], str]:
     """Build the deterministic empire payload and profile README draft."""
     owner = portfolio_owner(repo_root, username)
@@ -841,17 +874,17 @@ def build_empire_payload(repo_root: Path, username: str) -> tuple[dict[str, Any]
             )
         )
     if owner and len(repos) > 1:
-        list_name = local_repo["name"] if local_repo["name"] != owner else f"{owner}-ecosystem"
-        list_cmd = f"python legends_github.py lists --username {owner} --name {quote_shell(list_name)} --apply"
-        profile_commands.append(
-            command_entry(
-                "Sync ecosystem GitHub Star List",
-                list_cmd,
-                "Group public ecosystem repositories into a single public GitHub Star List via GraphQL.",
-                ready=can_mutate_owner,
-                blocked_reason=None if can_mutate_owner else "GitHub auth is missing or does not match the portfolio owner.",
+        list_cmd = ecosystem_list_command(repo_root, owner, repos)
+        if list_cmd:
+            profile_commands.append(
+                command_entry(
+                    "Sync ecosystem GitHub Star List",
+                    list_cmd,
+                    "Group public ecosystem repositories into a single public GitHub Star List via GraphQL.",
+                    ready=can_mutate_owner,
+                    blocked_reason=None if can_mutate_owner else "GitHub auth is missing or does not match the portfolio owner.",
+                )
             )
-        )
     repo_commands = repo_topic_sync_commands(owner, repos) + repo_description_commands(owner, repos) if owner else []
     if not can_mutate_owner:
         for entry in repo_commands:

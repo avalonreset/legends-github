@@ -52,14 +52,14 @@ def _atomic_json(path: Path, payload: Any) -> None:
 
 def ensure_repo_cache(repo_root: Path) -> Path:
     """Create the repo cache directory if needed."""
-    cache_dir = repo_cache_dir(repo_root)
+    cache_dir = safe_local_path(repo_cache_dir(repo_root))
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir
 
 
 def probe_repo_cache(repo_root: Path) -> tuple[Path, bool]:
     """Check whether the repo cache path is writable without leaving repo changes behind."""
-    cache_dir = repo_cache_dir(repo_root)
+    cache_dir = safe_local_path(repo_cache_dir(repo_root))
     created_dir = False
     try:
         if not cache_dir.exists():
@@ -104,7 +104,7 @@ def write_repo_cache(repo_root: Path, filename: str, payload: dict[str, Any]) ->
 
 def write_setup_cache(**payload: Any) -> Path:
     """Write the global setup status cache."""
-    github_home().mkdir(parents=True, exist_ok=True)
+    safe_local_path(github_home()).mkdir(parents=True, exist_ok=True)
     path = github_setup_cache()
     enriched = dict(payload)
     enriched["timestamp"] = now_iso()
@@ -115,7 +115,7 @@ def write_setup_cache(**payload: Any) -> Path:
 
 def append_run_cache(operation: str, summary: str, metadata: dict[str, Any] | None = None) -> Path:
     """Append one runtime event to the shared runs cache."""
-    github_home().mkdir(parents=True, exist_ok=True)
+    safe_local_path(github_home()).mkdir(parents=True, exist_ok=True)
     path = github_runs_cache()
     payload = _load_json(path, {"runs": []})
     payload.setdefault("runs", [])

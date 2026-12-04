@@ -104,7 +104,7 @@ def render_slot_2() -> None:
     body += t.run(x0, y_head, ti, "&gt;_", "#ff0000", "700")
     x_title = x0 + width("&gt;_", ti) + 8
     headline = "Audit repo health. Rank 20 search topics. Ship clean releases."
-    right_tag = "// 13 workflows · dataforseo · pixel parity"
+    right_tag = "// clean-tree · dataforseo · pixel parity"
     assert x_title + width(headline, hd) + 16 <= x1 - width(right_tag, lb), "Slot 2 header collision"
     body += t.run(x_title, y_head, hd, headline, "#ffffff", "700")
     body += t.run(x1, y_head, lb, right_tag, "#a1a1aa", "400", "end")
@@ -113,7 +113,7 @@ def render_slot_2() -> None:
     pillars = [
         (
             "01",
-            "13 clean-tree workflows",
+            "Clean-tree workflows",
             [
                 "Audit README, license, community,",
                 "and release readiness into external",
@@ -255,7 +255,7 @@ def render_slot_4() -> None:
         + f'  <rect x="1" y="1" width="4" height="{h - 2}" rx="2" fill="#ff0000"/>\n'
     )
     body += t.run(x0, 26, hd, "How clean-tree evidence audits and live discovery work", "#ffffff", "700")
-    body += t.run(x1, 26, lb, "// 13-workflow portable CLI architecture", "#a1a1aa", "400", "end")
+    body += t.run(x1, 26, lb, "// portable CLI workflow architecture", "#a1a1aa", "400", "end")
     body += f'  <line x1="{x0}" y1="40" x2="{x1}" y2="40" {HAIR}/>\n'
 
     box_w = 412

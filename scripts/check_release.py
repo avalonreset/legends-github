@@ -97,6 +97,7 @@ FORBIDDEN_CODE_PATTERNS = [
 ]
 
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]")
+TEXT_EXTENSIONS = {".py", ".md", ".json", ".jsonc", ".toml", ".yml", ".yaml", ".cff", ".txt", ".svg"}
 PNG_FORBIDDEN_CHUNKS = {b"tEXt", b"iTXt", b"zTXt", b"eXIf"}
 WEBP_FORBIDDEN_CHUNKS = {b"EXIF", b"XMP "}
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -217,8 +218,11 @@ def main() -> int:
         elif path.suffix.lower() == ".webp":
             _check_webp_chunks(path, issues)
 
-        if path.suffix.lower() in {".py", ".md", ".json", ".toml", ".yml", ".yaml", ".cff", ".txt"}:
-            text = path.read_text(encoding="utf-8", errors="replace")
+        if path.suffix.lower() in TEXT_EXTENSIONS or path.suffix == "":
+            raw_bytes = path.read_bytes()
+            if b"\r" in raw_bytes:
+                issues.append(f"CR/CRLF line ending found in {rel}")
+            text = raw_bytes.decode("utf-8", errors="replace")
             if CONTROL_CHAR_RE.search(text):
                 issues.append(f"Control character or replacement character found in {rel}")
             if "\u2014" in text or "\u2013" in text:

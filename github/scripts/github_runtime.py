@@ -23,6 +23,8 @@ GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 GIT_TAG_OR_REV_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./+~^-]{0,127}$")
 DISCUSSION_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _MACOS_SYSTEM_SYMLINKS = {Path("/var"), Path("/tmp"), Path("/etc")}
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+REPARSE_TAG_NAME_SURROGATE_BIT = 0x20000000
 
 MIN_RECOMMENDED_GH_VERSION: tuple[int, int, int] = (2, 106, 0)
 MIN_RECOMMENDED_GH_VERSION_STR = ".".join(str(part) for part in MIN_RECOMMENDED_GH_VERSION)
@@ -108,6 +110,15 @@ def _safe_path(first: Path, second: Path | None = None, *, root: Path | None = N
         return False
 
 
+def _is_name_surrogate_reparse_point(st: Any) -> bool:
+    """Return True for Windows name-surrogate reparse points, allowing OneDrive/WOF/ProjFS/Dedup."""
+    reparse_tag = getattr(st, "st_reparse_tag", 0) or 0
+    if reparse_tag:
+        return bool(reparse_tag & REPARSE_TAG_NAME_SURROGATE_BIT)
+    file_attrs = getattr(st, "st_file_attributes", 0) or 0
+    return bool(file_attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def safe_local_path(value: str | Path, *, root: Path | None = None) -> Path:
     """Validate that a path and its ancestors contain no symlinks or Windows junctions."""
     p = Path(value).expanduser().absolute()
@@ -118,9 +129,7 @@ def safe_local_path(value: str | Path, *, root: Path | None = None) -> Path:
             raise ValueError(f"Refusing to access symlink or junction path: {value}")
         try:
             st = part.lstat()
-            if getattr(st, "st_reparse_tag", 0) == 0xA0000003 or (
-                getattr(st, "st_file_attributes", 0) & 0x400
-            ):
+            if _is_name_surrogate_reparse_point(st):
                 raise ValueError(f"Refusing to access Windows reparse point: {value}")
         except OSError:
             continue
@@ -146,7 +155,13 @@ def dataforseo_available() -> bool:
     return importlib.util.find_spec("legends_dataforseo") is not None
 
 
-def run_command(args: list[str], cwd: Path | None = None, check: bool = True, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+def run_command(
+    args: list[str],
+    cwd: Path | None = None,
+    check: bool = True,
+    timeout: float = 60,
+    input: str | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run a subprocess and return the completed process."""
     if offline_mode() and Path(args[0]).stem.lower() == "gh":
         result = subprocess.CompletedProcess(args, 125, "", "GitHub access disabled by --offline")
@@ -156,6 +171,7 @@ def run_command(args: list[str], cwd: Path | None = None, check: bool = True, ti
     completed = subprocess.run(
         args,
         cwd=str(cwd) if cwd else None,
+        input=input,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -381,7 +397,7 @@ def gh_repo_view(repo_slug: str) -> dict[str, Any] | None:
         "isSecurityPolicyEnabled",
         "usesCustomOpenGraphImage",
     ]
-    result = run_command(["gh", "repo", "view", slug, "--json", ",".join(fields)], check=False)
+    result = run_command(["gh", "repo", "view", "--json", ",".join(fields), "--", slug], check=False)
     if result.returncode != 0:
         return None
     try:

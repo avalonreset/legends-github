@@ -1,16 +1,19 @@
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "github" / "scripts"))
 import cache_state
 import github_runtime
+import runtime_paths
 import validate_setup
 
 class RuntimeSafetyTests(unittest.TestCase):
@@ -105,12 +108,9 @@ class RuntimeSafetyTests(unittest.TestCase):
             target_dir.mkdir()
             link_dir = base / "artifacts-link"
             if os.name == "nt":
-                created = subprocess.run(
-                    ["cmd", "/c", "mklink", "/J", str(link_dir), str(target_dir)],
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(created.returncode, 0, created.stderr)
+                import _winapi
+
+                _winapi.CreateJunction(str(target_dir), str(link_dir))
             else:
                 link_dir.symlink_to(target_dir, target_is_directory=True)
             proc = subprocess.run(
@@ -256,6 +256,75 @@ class RuntimeSafetyTests(unittest.TestCase):
             cmd = mock_run.call_args[0][0]
             self.assertIn("--notes-file", cmd)
             self.assertNotIn("--notes", cmd)
+
+    def test_safe_local_path_allows_onedrive_non_surrogates_and_rejects_surrogates(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / "project"
+            target.mkdir()
+
+            # Non-surrogate reparse points (OneDrive, WOF, ProjFS, Dedup) must be allowed.
+            for label, tag in (
+                ("OneDrive", 0x9000001A),
+                ("WOF", 0x80000017),
+                ("ProjFS", 0x8000001C),
+                ("Dedup", 0x80000013),
+            ):
+                with self.subTest(label=label, tag=hex(tag)):
+                    fake_stat = SimpleNamespace(
+                        st_mode=stat.S_IFDIR | 0o755,
+                        st_file_attributes=0x410,
+                        st_reparse_tag=tag,
+                    )
+                    with patch.object(Path, "lstat", return_value=fake_stat):
+                        resolved = github_runtime.safe_local_path(target)
+                    self.assertEqual(resolved, target.absolute())
+
+            # Name-surrogate reparse points (NTFS junction, Windows symlink) and unknown fallback must be rejected.
+            for label, tag in (
+                ("Junction", 0xA0000003),
+                ("Symlink", 0xA000000C),
+                ("UnknownTagFallback", 0),
+            ):
+                with self.subTest(label=label, tag=hex(tag)):
+                    fake_stat = SimpleNamespace(
+                        st_mode=stat.S_IFDIR | 0o755,
+                        st_file_attributes=0x410,
+                        st_reparse_tag=tag,
+                    )
+                    with patch.object(Path, "lstat", return_value=fake_stat):
+                        with self.assertRaisesRegex(ValueError, "reparse point"):
+                            github_runtime.safe_local_path(target)
+
+    def test_env_cache_overrides_reject_symlink_or_junction(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            repo = base / "repo"
+            repo.mkdir()
+            target_dir = base / "target"
+            target_dir.mkdir()
+            link_dir = base / "link"
+            if os.name == "nt":
+                import _winapi
+
+                _winapi.CreateJunction(str(target_dir), str(link_dir))
+            else:
+                link_dir.symlink_to(target_dir, target_is_directory=True)
+
+            with patch.dict(os.environ, {"GITHUB_AUDIT_DIR": str(link_dir)}):
+                with self.assertRaisesRegex(ValueError, r"symlink|junction|reparse"):
+                    runtime_paths.repo_cache_dir(repo)
+                with self.assertRaisesRegex(ValueError, r"symlink|junction|reparse"):
+                    cache_state.probe_repo_cache(repo)
+                with self.assertRaisesRegex(ValueError, r"symlink|junction|reparse"):
+                    validate_setup.validate_setup(repo, mode="portable")
+
+            with patch.dict(os.environ, {"LEGENDS_GITHUB_HOME": str(link_dir)}):
+                with self.assertRaisesRegex(ValueError, r"symlink|junction|reparse"):
+                    runtime_paths.github_home()
+                with self.assertRaisesRegex(ValueError, r"symlink|junction|reparse"):
+                    cache_state.write_setup_cache(ok=True)
+
+            self.assertEqual(list(target_dir.iterdir()), [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ import json
 import math
 from uuid import uuid4
 
-from github_runtime import offline_mode
+from github_runtime import offline_mode, safe_local_path
 from runtime_paths import repo_output_dir
 
 
@@ -37,7 +37,10 @@ def collect_research(repo_root, *, keywords, serp_keywords=(), location_code=284
         from legends_dataforseo import api_request
     except ImportError as exc:
         raise RuntimeError("Install requirements-dataforseo.txt before collecting live research") from exc
-    output = repo_output_dir(repo_root) / ("research-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8])
+    output = safe_local_path(
+        repo_output_dir(repo_root)
+        / ("research-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8])
+    )
     output.mkdir(parents=True, exist_ok=False)
     calls = [("demand.json", "/dataforseo_labs/google/keyword_overview/live",
               [{"keywords": keywords, "location_code": location_code, "language_code": language,

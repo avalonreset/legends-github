@@ -76,3 +76,26 @@ class CollectionTests(TestCase):
         with patch.dict(os.environ, {'LEGENDS_GITHUB_OFFLINE': '1'}):
             with self.assertRaisesRegex(ValueError, 'offline'):
                 research.collect_research(Path('.'), keywords=['a'], execute=True, no_cost_ceiling=True)
+
+    def test_collect_research_rejects_junction_or_symlink_output_dir(self):
+        request = Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / 'target'
+            target.mkdir()
+            link = base / 'output-link'
+            if os.name == 'nt':
+                import _winapi
+
+                _winapi.CreateJunction(str(target), str(link))
+            else:
+                link.symlink_to(target, target_is_directory=True)
+            with (
+                patch.object(research, 'repo_output_dir', return_value=link),
+                patch.dict(os.environ, {'LEGENDS_GITHUB_OFFLINE': '0'}),
+                patch.dict(sys.modules, {'legends_dataforseo': SimpleNamespace(api_request=request)}),
+            ):
+                with self.assertRaisesRegex(ValueError, r'symlink|junction|reparse'):
+                    research.collect_research(Path('.'), keywords=['a'], execute=True, ceiling=1.0)
+            request.assert_not_called()
+            self.assertEqual(list(target.iterdir()), [])

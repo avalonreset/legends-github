@@ -8,10 +8,12 @@ import os
 import tempfile
 from pathlib import Path
 
+from github_runtime import safe_local_path
+
 
 def _env_path(name: str, default: Path) -> Path:
     raw = os.environ.get(name, "").strip()
-    return Path(raw).expanduser() if raw else default
+    return safe_local_path(raw) if raw else default
 
 
 def home_dir() -> Path:
@@ -44,7 +46,7 @@ def repo_cache_dir(repo_root: Path) -> Path:
     """Return the per-repo cache directory outside the target repository by default."""
     override = os.environ.get("GITHUB_AUDIT_DIR", "").strip()
     if override:
-        return Path(override).expanduser()
+        return safe_local_path(override)
     identity = hashlib.sha256(os.path.normcase(str(repo_root.resolve())).encode()).hexdigest()[:16]
     return github_home() / "repos" / identity
 

@@ -248,12 +248,9 @@ class ListsRepoTests(unittest.TestCase):
             )
             link_path = root / "cto_legends"
             if os.name == "nt":
-                created = subprocess.run(
-                    ["cmd", "/c", "mklink", "/J", str(link_path), str(outside)],
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(created.returncode, 0, created.stderr)
+                import _winapi
+
+                _winapi.CreateJunction(str(outside), str(link_path))
             else:
                 link_path.symlink_to(outside, target_is_directory=True)
             self.assertEqual(lists_repo.load_catalog_repo_slugs(root, "example-org"), [])
@@ -313,6 +310,416 @@ class ListsRepoTests(unittest.TestCase):
         )
         self.assertEqual(p2.returncode, 2)
         self.assertTrue(json.loads(p2.stdout)["error"])
+
+    def test_update_existing_private_list_description_preserves_privacy(self):
+        private_lists = [
+            {
+                "id": "UL_private",
+                "name": "my-private-list",
+                "slug": "my-private-list",
+                "description": "Old private notes",
+                "is_private": True,
+                "total_count": 0,
+                "url": "https://github.com/stars/avalonreset/lists/my-private-list",
+                "items": [],
+            }
+        ]
+        updated_lists = [dict(private_lists[0], description="Updated notes")]
+        graphql_calls = []
+
+        def fake_graphql(query, variables=None, check=False):
+            graphql_calls.append((query, variables))
+            return {"data": {"updateUserList": {"list": {"id": "UL_private", "isPrivate": True}}}}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            with (
+                patch.object(
+                    lists_repo,
+                    "fetch_viewer_and_owner_lists",
+                    return_value=("avalonreset", private_lists, "avalonreset", private_lists, []),
+                ),
+                patch.object(lists_repo, "offline_mode", return_value=False),
+            ):
+                plan_bundle = lists_repo.run_lists(
+                    root,
+                    username="avalonreset",
+                    name="my-private-list",
+                    description="Updated notes",
+                    private=False,
+                    apply=False,
+                )
+            self.assertEqual(plan_bundle.lists_data["planned_mutations"][0]["step"], "updateUserList")
+            self.assertTrue(plan_bundle.lists_data["planned_mutations"][0]["is_private"])
+            self.assertTrue(plan_bundle.lists_data["target_list"]["is_private"])
+
+            with (
+                patch.object(
+                    lists_repo,
+                    "fetch_viewer_and_owner_lists",
+                    side_effect=[
+                        ("avalonreset", private_lists, "avalonreset", private_lists, []),
+                        ("avalonreset", updated_lists, "avalonreset", updated_lists, []),
+                    ],
+                ),
+                patch.object(lists_repo, "gh_graphql", side_effect=fake_graphql),
+                patch.object(lists_repo, "offline_mode", return_value=False),
+            ):
+                apply_bundle = lists_repo.run_lists(
+                    root,
+                    username="avalonreset",
+                    name="my-private-list",
+                    description="Updated notes",
+                    private=False,
+                    apply=True,
+                )
+        self.assertTrue(apply_bundle.lists_data["applied"])
+        self.assertEqual(len(graphql_calls), 1)
+        self.assertTrue(graphql_calls[0][1]["isPrivate"])
+        self.assertTrue(apply_bundle.lists_data["target_list"]["is_private"])
+
+        # Plan mode making an existing public list private also reflects effective_private=True.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                patch.object(
+                    lists_repo,
+                    "fetch_viewer_and_owner_lists",
+                    return_value=("avalonreset", self.sample_viewer_lists, "avalonreset", self.sample_viewer_lists, []),
+                ),
+                patch.object(lists_repo, "offline_mode", return_value=False),
+            ):
+                make_priv_plan = lists_repo.run_lists(
+                    Path(tmpdir),
+                    username="avalonreset",
+                    name="cto-legends",
+                    private=True,
+                    apply=False,
+                )
+        self.assertTrue(make_priv_plan.lists_data["planned_mutations"][0]["is_private"])
+        self.assertTrue(make_priv_plan.lists_data["target_list"]["is_private"])
+
+    def test_fetch_lists_paginates_over_100_items(self):
+        page1_nodes = [
+            {
+                "id": f"R_{idx:03d}",
+                "name": f"repo-{idx:03d}",
+                "nameWithOwner": f"avalonreset/repo-{idx:03d}",
+                "description": "",
+                "url": f"https://github.com/avalonreset/repo-{idx:03d}",
+                "stargazerCount": idx,
+                "viewerHasStarred": True,
+            }
+            for idx in range(1, 101)
+        ]
+        page2_nodes = [
+            {
+                "id": f"R_{idx:03d}",
+                "name": f"repo-{idx:03d}",
+                "nameWithOwner": f"avalonreset/repo-{idx:03d}",
+                "description": "",
+                "url": f"https://github.com/avalonreset/repo-{idx:03d}",
+                "stargazerCount": idx,
+                "viewerHasStarred": True,
+            }
+            for idx in range(101, 126)
+        ]
+        responses = [
+            {
+                "data": {
+                    "viewer": {
+                        "login": "avalonreset",
+                        "lists": {
+                            "totalCount": 1,
+                            "pageInfo": {"hasNextPage": False, "endCursor": "L1"},
+                            "nodes": [
+                                {
+                                    "id": "UL_big_list",
+                                    "name": "big-list",
+                                    "slug": "big-list",
+                                    "description": "Over 100 repos",
+                                    "isPrivate": False,
+                                    "items": {
+                                        "totalCount": 125,
+                                        "pageInfo": {"hasNextPage": True, "endCursor": "CUR_100"},
+                                        "nodes": page1_nodes,
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                }
+            },
+            {
+                "data": {
+                    "node": {
+                        "id": "UL_big_list",
+                        "items": {
+                            "totalCount": 125,
+                            "pageInfo": {"hasNextPage": False, "endCursor": "CUR_125"},
+                            "nodes": page2_nodes,
+                        },
+                    }
+                }
+            },
+        ]
+        calls = []
+
+        def fake_graphql(query, variables=None, check=False):
+            calls.append((query, variables))
+            return responses[len(calls) - 1]
+
+        with (
+            patch.object(lists_repo, "offline_mode", return_value=False),
+            patch.object(lists_repo, "gh_auth_ok", return_value=True),
+            patch.object(lists_repo, "gh_graphql", side_effect=fake_graphql),
+        ):
+            viewer, viewer_lists, owner, owner_lists, warnings = lists_repo.fetch_viewer_and_owner_lists(strict=True)
+
+        self.assertEqual(viewer, "avalonreset")
+        self.assertEqual(owner, "avalonreset")
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][1], {"listId": "UL_big_list", "endCursor": "CUR_100"})
+        self.assertEqual(len(viewer_lists[0]["items"]), 125)
+        self.assertFalse(viewer_lists[0]["has_next_page"])
+        self.assertFalse(viewer_lists[0]["truncated"])
+        self.assertFalse(lists_repo.is_list_truncated(viewer_lists[0]))
+        membership = lists_repo.build_existing_membership_map(viewer_lists)
+        self.assertEqual(membership["avalonreset/repo-125"], ["UL_big_list"])
+
+    def test_apply_refuses_truncated_viewer_list_fail_closed(self):
+        truncated_lists = [
+            {
+                "id": "UL_huge",
+                "name": "huge-list",
+                "slug": "huge-list",
+                "description": "",
+                "is_private": False,
+                "total_count": 250,
+                "has_next_page": True,
+                "truncated": True,
+                "url": "https://github.com/stars/avalonreset/lists/huge-list",
+                "items": self.sample_viewer_lists[0]["items"],
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            with (
+                patch.object(
+                    lists_repo,
+                    "fetch_viewer_and_owner_lists",
+                    return_value=("avalonreset", truncated_lists, "avalonreset", truncated_lists, []),
+                ),
+                patch.object(lists_repo, "fetch_owner_public_repos", return_value=self.public_repos),
+                patch.object(lists_repo, "gh_graphql") as mock_gql,
+                patch.object(lists_repo, "offline_mode", return_value=False),
+            ):
+                plan_bundle = lists_repo.run_lists(
+                    root,
+                    username="avalonreset",
+                    name="cto-legends",
+                    repos=["avalonreset/cto-legends"],
+                    apply=False,
+                )
+                self.assertTrue(plan_bundle.lists_data["blocked"])
+                with self.assertRaisesRegex(RuntimeError, "truncated"):
+                    lists_repo.run_lists(
+                        root,
+                        username="avalonreset",
+                        name="cto-legends",
+                        repos=["avalonreset/cto-legends"],
+                        apply=True,
+                    )
+                mock_gql.assert_not_called()
+
+    def test_graphql_read_errors_and_missing_user_fail_closed(self):
+        # Partial viewer response with GraphQL errors must warn in plan mode and raise in apply mode.
+        partial_err_resp = {
+            "errors": [{"message": "gho_secret_graphql_error_do_not_leak"}],
+            "data": {"viewer": {"login": "avalonreset", "lists": {"totalCount": 0, "nodes": []}}},
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            with (
+                patch.object(lists_repo, "offline_mode", return_value=False),
+                patch.object(lists_repo, "gh_auth_ok", return_value=True),
+                patch.object(lists_repo, "gh_graphql", return_value=partial_err_resp) as mock_gql,
+            ):
+                plan_bundle = lists_repo.run_lists(root, name="cto-legends", apply=False)
+                self.assertTrue(plan_bundle.lists_data["warnings"])
+                self.assertNotIn("gho_secret_graphql_error_do_not_leak", json.dumps(plan_bundle.lists_data))
+                self.assertTrue(plan_bundle.lists_data["blocked"])
+                with self.assertRaises(RuntimeError) as ctx:
+                    lists_repo.run_lists(root, name="cto-legends", apply=True)
+                self.assertNotIn("gho_secret_graphql_error_do_not_leak", str(ctx.exception))
+                # Only the initial read query ran; no mutation was executed.
+                for call in mock_gql.call_args_list:
+                    self.assertNotIn("mutation", call.args[0])
+
+        # Missing target user (data.user is None) warns in plan mode and raises in apply mode.
+        viewer_ok = {
+            "data": {
+                "viewer": {
+                    "login": "avalonreset",
+                    "lists": {"totalCount": 0, "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                }
+            }
+        }
+        missing_user_resp = {"data": {"user": None}}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            with (
+                patch.object(lists_repo, "offline_mode", return_value=False),
+                patch.object(lists_repo, "gh_auth_ok", return_value=True),
+                patch.object(lists_repo, "gh_graphql", side_effect=[viewer_ok, missing_user_resp]),
+            ):
+                plan_bundle = lists_repo.run_lists(root, username="ghost-user", apply=False)
+                self.assertTrue(any("ghost-user" in w for w in plan_bundle.lists_data["warnings"]))
+            with (
+                patch.object(lists_repo, "offline_mode", return_value=False),
+                patch.object(lists_repo, "gh_auth_ok", return_value=True),
+                patch.object(lists_repo, "gh_graphql", side_effect=[viewer_ok, missing_user_resp]),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "ghost-user"):
+                    lists_repo.run_lists(root, username="ghost-user", name="demo", apply=True)
+
+    def test_gh_graphql_uses_hostname_stdin_json_validates_vars_and_preserves_empty_lists(self):
+        for bad_key in ("query", "operationName", "--hostname", "bad-key", "1invalid", ""):
+            with self.subTest(bad_key=bad_key), self.assertRaisesRegex(ValueError, "Invalid GraphQL variable name"):
+                lists_repo.gh_graphql("query { viewer { login } }", variables={bad_key: "x"})
+
+        with (
+            patch.object(lists_repo, "offline_mode", return_value=False),
+            patch.object(lists_repo, "gh_auth_ok", return_value=True),
+            patch.object(
+                lists_repo,
+                "run_command",
+                return_value=subprocess.CompletedProcess(["gh"], 0, '{"data":{"ok":true}}', ""),
+            ) as mock_run,
+        ):
+            payload = lists_repo.gh_graphql(
+                "mutation($listIds: [ID!]!, $isPrivate: Boolean!) { test }",
+                variables={"listIds": [], "isPrivate": True, "optional": None},
+                check=True,
+            )
+        self.assertEqual(payload, {"data": {"ok": True}})
+        cmd = mock_run.call_args.args[0]
+        self.assertEqual(cmd, ["gh", "api", "graphql", "--hostname", "github.com", "--input", "-"])
+        sent_body = json.loads(mock_run.call_args.kwargs["input"])
+        self.assertEqual(sent_body["variables"], {"listIds": [], "isPrivate": True})
+
+    def test_gh_repo_list_and_view_pass_double_dash_separator(self):
+        with (
+            patch.object(lists_repo, "offline_mode", return_value=False),
+            patch.object(lists_repo, "gh_auth_ok", return_value=True),
+            patch.object(
+                lists_repo,
+                "run_command",
+                return_value=subprocess.CompletedProcess(["gh"], 0, "[]", ""),
+            ) as mock_list,
+        ):
+            lists_repo.fetch_owner_public_repos("avalonreset")
+        list_cmd = mock_list.call_args.args[0]
+        self.assertEqual(list_cmd[-2:], ["--", "avalonreset"])
+
+        with (
+            patch.object(lists_repo, "offline_mode", return_value=False),
+            patch.object(lists_repo, "gh_auth_ok", return_value=True),
+            patch.object(
+                lists_repo,
+                "run_command",
+                return_value=subprocess.CompletedProcess(["gh"], 0, "{}", ""),
+            ) as mock_view,
+        ):
+            lists_repo.fetch_single_repo_node("avalonreset/legends-github")
+        view_cmd = mock_view.call_args.args[0]
+        self.assertEqual(view_cmd[-2:], ["--", "avalonreset/legends-github"])
+
+    def test_item_pagination_respects_page_cap_and_fails_closed_in_apply(self):
+        call_count = 0
+
+        def fake_graphql(query, variables=None, check=False):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                return {
+                    "data": {
+                        "viewer": {
+                            "login": "avalonreset",
+                            "lists": {
+                                "totalCount": 1,
+                                "pageInfo": {"hasNextPage": False, "endCursor": "L1"},
+                                "nodes": [
+                                    {
+                                        "id": "UL_endless",
+                                        "name": "endless",
+                                        "slug": "endless",
+                                        "description": "",
+                                        "isPrivate": False,
+                                        "items": {
+                                            "totalCount": 9999,
+                                            "pageInfo": {"hasNextPage": True, "endCursor": "C_1"},
+                                            "nodes": [
+                                                {
+                                                    "id": "R_1",
+                                                    "name": "repo-1",
+                                                    "nameWithOwner": "avalonreset/repo-1",
+                                                    "description": "",
+                                                    "url": "https://github.com/avalonreset/repo-1",
+                                                    "stargazerCount": 1,
+                                                    "viewerHasStarred": True,
+                                                }
+                                            ],
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    }
+                }
+            return {
+                "data": {
+                    "node": {
+                        "id": "UL_endless",
+                        "items": {
+                            "totalCount": 9999,
+                            "pageInfo": {"hasNextPage": True, "endCursor": f"C_{call_count}"},
+                            "nodes": [
+                                {
+                                    "id": f"R_{call_count}",
+                                    "name": f"repo-{call_count}",
+                                    "nameWithOwner": f"avalonreset/repo-{call_count}",
+                                    "description": "",
+                                    "url": f"https://github.com/avalonreset/repo-{call_count}",
+                                    "stargazerCount": 1,
+                                    "viewerHasStarred": True,
+                                }
+                            ],
+                        },
+                    }
+                }
+            }
+
+        with (
+            patch.object(lists_repo, "offline_mode", return_value=False),
+            patch.object(lists_repo, "gh_auth_ok", return_value=True),
+            patch.object(lists_repo, "gh_graphql", side_effect=fake_graphql),
+        ):
+            _, viewer_lists, _, _, warnings = lists_repo.fetch_viewer_and_owner_lists(strict=False)
+            self.assertEqual(call_count, lists_repo.MAX_ITEM_PAGES)
+            self.assertTrue(viewer_lists[0]["truncated"])
+            self.assertTrue(any("truncated" in w for w in warnings))
+
+        call_count = 0
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                patch.object(lists_repo, "offline_mode", return_value=False),
+                patch.object(lists_repo, "gh_auth_ok", return_value=True),
+                patch.object(lists_repo, "gh_graphql", side_effect=fake_graphql),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "truncated"):
+                    lists_repo.run_lists(Path(tmpdir), name="endless", apply=True)
+            self.assertEqual(call_count, lists_repo.MAX_ITEM_PAGES)
 
 
 if __name__ == "__main__":

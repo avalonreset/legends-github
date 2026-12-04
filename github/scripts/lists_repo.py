@@ -26,14 +26,22 @@ from runtime_paths import repo_output_dir
 
 LIST_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 GRAPHQL_ID_RE = re.compile(r"^[A-Za-z0-9_=-]{4,128}$")
+GRAPHQL_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+RESERVED_GRAPHQL_VAR_NAMES = frozenset({"query", "operationName"})
 MAX_CATALOG_BYTES = 1_000_000
+MAX_LIST_PAGES = 10
+MAX_ITEM_PAGES = 20
 
 VIEWER_LISTS_QUERY = """
-query {
+query($listsAfter: String) {
   viewer {
     login
-    lists(first: 50) {
+    lists(first: 50, after: $listsAfter) {
       totalCount
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       nodes {
         id
         name
@@ -42,6 +50,10 @@ query {
         isPrivate
         items(first: 100) {
           totalCount
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
           nodes {
             ... on Repository {
               id
@@ -61,11 +73,15 @@ query {
 """.strip()
 
 USER_LISTS_QUERY = """
-query($login: String!) {
+query($login: String!, $listsAfter: String) {
   user(login: $login) {
     login
-    lists(first: 50) {
+    lists(first: 50, after: $listsAfter) {
       totalCount
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       nodes {
         id
         name
@@ -74,6 +90,10 @@ query($login: String!) {
         isPrivate
         items(first: 100) {
           totalCount
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
           nodes {
             ... on Repository {
               id
@@ -84,6 +104,34 @@ query($login: String!) {
               stargazerCount
               viewerHasStarred
             }
+          }
+        }
+      }
+    }
+  }
+}
+""".strip()
+
+LIST_ITEMS_PAGE_QUERY = """
+query($listId: ID!, $endCursor: String) {
+  node(id: $listId) {
+    ... on UserList {
+      id
+      items(first: 100, after: $endCursor) {
+        totalCount
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        nodes {
+          ... on Repository {
+            id
+            name
+            nameWithOwner
+            description
+            url
+            stargazerCount
+            viewerHasStarred
           }
         }
       }
@@ -204,24 +252,24 @@ def resolve_owner(repo_root: Path, username: str, viewer_login: str = "") -> str
 
 def gh_graphql(query: str, variables: dict[str, Any] | None = None, check: bool = False) -> dict[str, Any]:
     """Execute a GitHub GraphQL request via gh api graphql without leaking raw CLI stderr."""
+    clean_variables: dict[str, Any] = {}
+    for key, val in (variables or {}).items():
+        if (
+            not isinstance(key, str)
+            or key in RESERVED_GRAPHQL_VAR_NAMES
+            or not GRAPHQL_VAR_NAME_RE.fullmatch(key)
+        ):
+            raise ValueError(f"Invalid GraphQL variable name: {key!r}")
+        if val is None:
+            continue
+        clean_variables[key] = val
     if offline_mode() or not gh_auth_ok():
         if check:
             raise RuntimeError("GitHub GraphQL command unavailable in offline or unauthenticated mode")
         return {}
-    cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
-    for key, val in (variables or {}).items():
-        if val is None:
-            continue
-        if isinstance(val, bool):
-            cmd.extend(["-F", f"{key}={'true' if val else 'false'}"])
-        elif isinstance(val, int):
-            cmd.extend(["-F", f"{key}={val}"])
-        elif isinstance(val, list):
-            for item in val:
-                cmd.extend(["-f", f"{key}[]={item}"])
-        else:
-            cmd.extend(["-f", f"{key}={val}"])
-    result = run_command(cmd, check=False)
+    cmd = ["gh", "api", "graphql", "--hostname", "github.com", "--input", "-"]
+    request_body = {"query": query, "variables": clean_variables}
+    result = run_command(cmd, check=False, input=json.dumps(request_body))
     if result.returncode != 0:
         if check:
             raise RuntimeError("GitHub GraphQL command failed")
@@ -241,55 +289,251 @@ def gh_graphql(query: str, variables: dict[str, Any] | None = None, check: bool 
     return payload
 
 
+def parse_list_items(raw_items: list[Any]) -> list[dict[str, Any]]:
+    """Normalize Repository nodes inside a GraphQL UserList items connection."""
+    items: list[dict[str, Any]] = []
+    for item in raw_items or []:
+        if not isinstance(item, dict):
+            continue
+        repo_slug = valid_repo_slug(str(item.get("nameWithOwner") or ""))
+        if not repo_slug:
+            continue
+        items.append(
+            {
+                "id": valid_graphql_id(str(item.get("id") or "")),
+                "name": safe_text(str(item.get("name") or repo_slug.split("/", 1)[1])),
+                "repo": repo_slug,
+                "description": safe_text(str(item.get("description") or "")),
+                "url": safe_text(str(item.get("url") or f"https://github.com/{repo_slug}")),
+                "stars": int(item.get("stargazerCount") or 0),
+                "viewer_has_starred": bool(item.get("viewerHasStarred") or False),
+            }
+        )
+    return items
+
+
+def is_list_truncated(ulist: dict[str, Any]) -> bool:
+    """Return True if a parsed UserList has unread items or a total_count mismatch."""
+    items = ulist.get("items") or []
+    raw_total = ulist.get("total_count")
+    total_count = int(raw_total) if raw_total is not None else len(items)
+    return bool(ulist.get("has_next_page") or ulist.get("truncated") or total_count > len(items))
+
+
+def _parse_user_list_node(node: dict[str, Any], owner_login: str) -> tuple[dict[str, Any], str]:
+    """Normalize one GraphQL UserList node and return (parsed_list, items_end_cursor)."""
+    list_id = valid_graphql_id(str(node.get("id") or ""))
+    name = safe_text(str(node.get("name") or ""))
+    slug = safe_text(str(node.get("slug") or "")) or normalize_list_slug(name)
+    description = safe_text(str(node.get("description") or ""))
+    is_private = bool(node.get("isPrivate") or False)
+    items_block = node.get("items") or {}
+    raw_items = items_block.get("nodes") if isinstance(items_block, dict) else []
+    items = parse_list_items(raw_items or [])
+    page_info = items_block.get("pageInfo") if isinstance(items_block, dict) and isinstance(items_block.get("pageInfo"), dict) else {}
+    has_next_page = bool(page_info.get("hasNextPage") or False)
+    end_cursor = str(page_info.get("endCursor") or "").strip()
+    total_count = int(
+        items_block.get("totalCount")
+        if isinstance(items_block, dict) and items_block.get("totalCount") is not None
+        else len(items)
+    )
+    url = f"https://github.com/stars/{owner_login}/lists/{slug}" if owner_login and slug else ""
+    parsed = {
+        "id": list_id,
+        "name": name,
+        "slug": slug,
+        "description": description,
+        "is_private": is_private,
+        "total_count": total_count,
+        "has_next_page": has_next_page,
+        "truncated": bool(has_next_page or total_count > len(items)),
+        "url": url,
+        "items": items,
+    }
+    return parsed, end_cursor
+
+
 def parse_user_lists(nodes: list[dict[str, Any]], owner_login: str) -> list[dict[str, Any]]:
     """Normalize GraphQL UserList nodes."""
     parsed: list[dict[str, Any]] = []
     for node in nodes or []:
         if not isinstance(node, dict):
             continue
-        list_id = valid_graphql_id(str(node.get("id") or ""))
-        name = safe_text(str(node.get("name") or ""))
-        slug = safe_text(str(node.get("slug") or "")) or normalize_list_slug(name)
-        description = safe_text(str(node.get("description") or ""))
-        is_private = bool(node.get("isPrivate") or False)
-        items_block = node.get("items") or {}
-        raw_items = items_block.get("nodes") if isinstance(items_block, dict) else []
-        items: list[dict[str, Any]] = []
-        for item in raw_items or []:
-            if not isinstance(item, dict):
-                continue
-            repo_slug = valid_repo_slug(str(item.get("nameWithOwner") or ""))
-            if not repo_slug:
-                continue
-            items.append(
-                {
-                    "id": valid_graphql_id(str(item.get("id") or "")),
-                    "name": safe_text(str(item.get("name") or repo_slug.split("/", 1)[1])),
-                    "repo": repo_slug,
-                    "description": safe_text(str(item.get("description") or "")),
-                    "url": safe_text(str(item.get("url") or f"https://github.com/{repo_slug}")),
-                    "stars": int(item.get("stargazerCount") or 0),
-                    "viewer_has_starred": bool(item.get("viewerHasStarred") or False),
-                }
-            )
-        total_count = int(items_block.get("totalCount") if isinstance(items_block, dict) and items_block.get("totalCount") is not None else len(items))
-        url = f"https://github.com/stars/{owner_login}/lists/{slug}" if owner_login and slug else ""
-        parsed.append(
-            {
-                "id": list_id,
-                "name": name,
-                "slug": slug,
-                "description": description,
-                "is_private": is_private,
-                "total_count": total_count,
-                "url": url,
-                "items": items,
-            }
-        )
+        entry, _ = _parse_user_list_node(node, owner_login)
+        parsed.append(entry)
     return parsed
 
 
-def fetch_viewer_and_owner_lists(username: str = "") -> tuple[str, list[dict[str, Any]], str, list[dict[str, Any]], list[str]]:
+def _paginate_list_items(
+    ulist: dict[str, Any],
+    end_cursor: str,
+    *,
+    max_pages: int = MAX_ITEM_PAGES,
+) -> tuple[list[str], list[str]]:
+    """Paginate remaining items for one UserList up to max_pages. Returns (warnings, errors)."""
+    warnings: list[str] = []
+    errors: list[str] = []
+    label = ulist.get("name") or ulist.get("slug") or ulist.get("id") or "unknown"
+    list_id = valid_graphql_id(str(ulist.get("id") or ""))
+    items = list(ulist.get("items") or [])
+    seen_keys = {(item.get("id") or str(item.get("repo") or "").lower()) for item in items}
+    has_next = bool(ulist.get("has_next_page"))
+    cursor = end_cursor
+    total_count = int(ulist.get("total_count") if ulist.get("total_count") is not None else len(items))
+    pages_fetched = 1
+
+    while has_next and pages_fetched < max_pages:
+        if not list_id or not cursor:
+            msg = f"Star List '{label}' reported additional item pages without a valid list ID or cursor."
+            warnings.append(msg)
+            errors.append(msg)
+            break
+        page_resp = gh_graphql(
+            LIST_ITEMS_PAGE_QUERY,
+            variables={"listId": list_id, "endCursor": cursor},
+            check=False,
+        )
+        if page_resp.get("errors"):
+            msg = f"GitHub GraphQL error while paginating items for Star List '{label}'."
+            warnings.append(msg)
+            errors.append(msg)
+            break
+        node_block = (page_resp.get("data") or {}).get("node")
+        items_block = node_block.get("items") if isinstance(node_block, dict) else None
+        if not isinstance(items_block, dict) or not isinstance(items_block.get("nodes"), list):
+            msg = f"GitHub GraphQL returned incomplete item page data for Star List '{label}'."
+            warnings.append(msg)
+            errors.append(msg)
+            break
+        for entry in parse_list_items(items_block.get("nodes") or []):
+            dedupe_key = entry.get("id") or str(entry.get("repo") or "").lower()
+            if dedupe_key and dedupe_key not in seen_keys:
+                seen_keys.add(dedupe_key)
+                items.append(entry)
+        if items_block.get("totalCount") is not None:
+            total_count = int(items_block["totalCount"])
+        page_info = items_block.get("pageInfo") if isinstance(items_block.get("pageInfo"), dict) else {}
+        next_has = bool(page_info.get("hasNextPage") or False)
+        next_cursor = str(page_info.get("endCursor") or "").strip()
+        pages_fetched += 1
+        if next_has and (not next_cursor or next_cursor == cursor):
+            msg = f"GitHub GraphQL pagination cursor did not advance for Star List '{label}'."
+            warnings.append(msg)
+            errors.append(msg)
+            has_next = True
+            break
+        has_next = next_has
+        cursor = next_cursor
+
+    ulist["items"] = items
+    ulist["total_count"] = max(total_count, len(items))
+    ulist["has_next_page"] = bool(has_next)
+    ulist["truncated"] = bool(ulist["has_next_page"] or ulist["total_count"] > len(items) or errors)
+    if ulist["truncated"]:
+        msg = (
+            f"Star List '{label}' is truncated ({len(items)}/{ulist['total_count']} items loaded); "
+            "apply mode is blocked to prevent silent membership loss."
+        )
+        warnings.append(msg)
+        errors.append(msg)
+    return warnings, errors
+
+
+def _fetch_paginated_lists(
+    query: str,
+    entity_key: str,
+    *,
+    base_variables: dict[str, Any] | None = None,
+    default_owner: str = "",
+) -> tuple[str, list[dict[str, Any]], list[str], list[str]]:
+    """Fetch and paginate UserLists and their items. Returns (login, lists, warnings, errors)."""
+    warnings: list[str] = []
+    errors: list[str] = []
+    parsed_with_cursors: list[tuple[dict[str, Any], str]] = []
+    seen_lists: set[str] = set()
+    resolved_login = ""
+    lists_after = ""
+    lists_has_next = False
+    lists_total_count: int | None = None
+    pages_fetched = 0
+
+    while pages_fetched < MAX_LIST_PAGES:
+        variables = dict(base_variables or {})
+        if lists_after:
+            variables["listsAfter"] = lists_after
+        resp = gh_graphql(query, variables=variables or None, check=False)
+        if resp.get("errors"):
+            msg = f"GitHub GraphQL query for {entity_key} Star Lists returned errors; live list state may be incomplete."
+            warnings.append(msg)
+            errors.append(msg)
+            break
+        entity = (resp.get("data") or {}).get(entity_key)
+        if not isinstance(entity, dict):
+            if entity_key == "user" and default_owner:
+                msg = f"GitHub user '{default_owner}' was not found or returned no Star Lists data."
+            else:
+                msg = f"GitHub GraphQL query returned no {entity_key} Star Lists data."
+            warnings.append(msg)
+            errors.append(msg)
+            break
+        if not resolved_login:
+            resolved_login = valid_owner(str(entity.get("login") or default_owner))
+        lists_block = entity.get("lists")
+        if not isinstance(lists_block, dict):
+            msg = f"GitHub GraphQL query returned incomplete {entity_key} Star Lists metadata."
+            warnings.append(msg)
+            errors.append(msg)
+            break
+        if lists_block.get("totalCount") is not None:
+            lists_total_count = int(lists_block["totalCount"])
+        for node in lists_block.get("nodes") or []:
+            if not isinstance(node, dict):
+                continue
+            entry, items_cursor = _parse_user_list_node(node, resolved_login or default_owner)
+            dedupe_key = entry["id"] or entry["slug"] or entry["name"].lower()
+            if dedupe_key and dedupe_key in seen_lists:
+                continue
+            if dedupe_key:
+                seen_lists.add(dedupe_key)
+            parsed_with_cursors.append((entry, items_cursor))
+        page_info = lists_block.get("pageInfo") if isinstance(lists_block.get("pageInfo"), dict) else {}
+        next_has = bool(page_info.get("hasNextPage") or False)
+        next_cursor = str(page_info.get("endCursor") or "").strip()
+        pages_fetched += 1
+        if not next_has:
+            lists_has_next = False
+            break
+        if not next_cursor or next_cursor == lists_after or pages_fetched >= MAX_LIST_PAGES:
+            lists_has_next = True
+            break
+        lists_after = next_cursor
+
+    all_lists: list[dict[str, Any]] = []
+    for entry, items_cursor in parsed_with_cursors:
+        if entry.get("has_next_page") or is_list_truncated(entry):
+            item_warnings, item_errors = _paginate_list_items(entry, items_cursor)
+            warnings.extend(item_warnings)
+            errors.extend(item_errors)
+        all_lists.append(entry)
+
+    if lists_has_next or (lists_total_count is not None and lists_total_count > len(all_lists)):
+        msg = (
+            f"GitHub {entity_key} Star Lists listing is truncated "
+            f"({len(all_lists)}/{lists_total_count if lists_total_count is not None else len(all_lists)} lists loaded); "
+            "apply mode is blocked to prevent silent membership loss."
+        )
+        warnings.append(msg)
+        errors.append(msg)
+
+    return resolved_login, all_lists, warnings, errors
+
+
+def fetch_viewer_and_owner_lists(
+    username: str = "",
+    *,
+    strict: bool = False,
+) -> tuple[str, list[dict[str, Any]], str, list[dict[str, Any]], list[str]]:
     """Return (viewer_login, viewer_lists, owner_login, owner_lists, warnings)."""
     warnings: list[str] = []
     clean_username = ""
@@ -304,22 +548,28 @@ def fetch_viewer_and_owner_lists(username: str = "") -> tuple[str, list[dict[str
         warnings.append("GitHub CLI is not authenticated; live GitHub Star Lists were not queried.")
         return "", [], clean_username, [], warnings
 
-    viewer_resp = gh_graphql(VIEWER_LISTS_QUERY)
-    viewer_block = ((viewer_resp.get("data") or {}).get("viewer")) or {}
-    viewer_login = valid_owner(str(viewer_block.get("login") or ""))
-    viewer_nodes = ((viewer_block.get("lists") or {}).get("nodes")) or []
-    viewer_lists = parse_user_lists(viewer_nodes, viewer_login)
+    viewer_login, viewer_lists, viewer_warnings, viewer_errors = _fetch_paginated_lists(
+        VIEWER_LISTS_QUERY,
+        "viewer",
+    )
+    warnings.extend(viewer_warnings)
+    if strict and viewer_errors:
+        raise RuntimeError(f"Cannot apply GitHub Star List changes: {viewer_errors[0]}")
 
     target_owner = clean_username or viewer_login
     if not target_owner or (viewer_login and target_owner.lower() == viewer_login.lower()):
         return viewer_login, viewer_lists, viewer_login, viewer_lists, warnings
 
-    user_resp = gh_graphql(USER_LISTS_QUERY, variables={"login": target_owner})
-    user_block = ((user_resp.get("data") or {}).get("user")) or {}
-    resolved_owner = valid_owner(str(user_block.get("login") or target_owner))
-    user_nodes = ((user_block.get("lists") or {}).get("nodes")) or []
-    owner_lists = parse_user_lists(user_nodes, resolved_owner)
-    return viewer_login, viewer_lists, resolved_owner, owner_lists, warnings
+    resolved_owner, owner_lists, user_warnings, user_errors = _fetch_paginated_lists(
+        USER_LISTS_QUERY,
+        "user",
+        base_variables={"login": target_owner},
+        default_owner=target_owner,
+    )
+    warnings.extend(user_warnings)
+    if strict and user_errors:
+        raise RuntimeError(f"Cannot apply GitHub Star List changes: {user_errors[0]}")
+    return viewer_login, viewer_lists, resolved_owner or target_owner, owner_lists, warnings
 
 
 def fetch_owner_public_repos(owner: str) -> list[dict[str, Any]]:
@@ -329,7 +579,7 @@ def fetch_owner_public_repos(owner: str) -> list[dict[str, Any]]:
         return []
     fields = "id,name,nameWithOwner,description,url,stargazerCount,viewerHasStarred,isArchived"
     result = run_command(
-        ["gh", "repo", "list", clean_owner, "--visibility", "public", "--limit", "100", "--json", fields],
+        ["gh", "repo", "list", "--visibility", "public", "--limit", "100", "--json", fields, "--", clean_owner],
         check=False,
     )
     if result.returncode != 0:
@@ -368,7 +618,7 @@ def fetch_single_repo_node(repo_slug: str) -> dict[str, Any] | None:
     if not slug or offline_mode() or not gh_auth_ok():
         return None
     fields = "id,name,nameWithOwner,description,url,stargazerCount,viewerHasStarred,isArchived"
-    result = run_command(["gh", "repo", "view", slug, "--json", fields], check=False)
+    result = run_command(["gh", "repo", "view", "--json", fields, "--", slug], check=False)
     if result.returncode != 0:
         return None
     try:
@@ -638,12 +888,26 @@ def run_lists(
             raise ValueError(f"Invalid GitHub username: {username}")
         username = checked_username
 
-    viewer_login, viewer_lists, owner_login, owner_lists, warnings = fetch_viewer_and_owner_lists(username)
+    if apply:
+        viewer_login, viewer_lists, owner_login, owner_lists, warnings = fetch_viewer_and_owner_lists(username, strict=True)
+    else:
+        viewer_login, viewer_lists, owner_login, owner_lists, warnings = fetch_viewer_and_owner_lists(username)
     resolved_owner = resolve_owner(repo_root, owner_login or username, viewer_login)
+    truncated_viewer_lists = [
+        str(u.get("name") or u.get("slug") or u.get("id") or "unknown")
+        for u in viewer_lists
+        if is_list_truncated(u)
+    ]
+    has_read_error = any(
+        "GraphQL" in w or "truncated" in w.lower() or "was not found" in w
+        for w in warnings
+    )
     can_mutate = bool(
         viewer_login
         and (not resolved_owner or resolved_owner.lower() == viewer_login.lower())
         and not offline_mode()
+        and not truncated_viewer_lists
+        and not has_read_error
     )
 
     effective_repos = list(repos or [])
@@ -688,6 +952,7 @@ def run_lists(
     if name.strip():
         clean_name = name.strip()
         clean_desc = description.strip() if description is not None else ""
+        effective_private = bool(private or (existing_target and existing_target["is_private"]))
         list_id = existing_target["id"] if existing_target else ""
         list_slug = existing_target["slug"] if existing_target else normalize_list_slug(clean_name)
         current_items = existing_target["items"] if existing_target else []
@@ -703,11 +968,11 @@ def run_lists(
                     "step": "createUserList",
                     "name": clean_name,
                     "description": clean_desc,
-                    "is_private": bool(private),
+                    "is_private": effective_private,
                 }
             )
         elif (clean_desc and clean_desc != existing_target["description"]) or (
-            private and not existing_target["is_private"]
+            effective_private != bool(existing_target["is_private"])
         ):
             list_action = "update"
             planned_mutations.append(
@@ -716,7 +981,7 @@ def run_lists(
                     "list_id": list_id,
                     "name": clean_name,
                     "description": clean_desc or existing_target["description"],
-                    "is_private": bool(private),
+                    "is_private": effective_private,
                 }
             )
         else:
@@ -782,10 +1047,22 @@ def run_lists(
                 }
             )
 
-        if not can_mutate and planned_mutations:
-            blocked.append("GitHub CLI authentication is missing, offline, or does not match the target list owner.")
+        if truncated_viewer_lists and planned_mutations:
+            blocked.append(
+                "Viewer Star Lists are truncated "
+                f"({', '.join(truncated_viewer_lists)}); --apply is blocked to prevent silent membership loss."
+            )
+        elif not can_mutate and planned_mutations:
+            blocked.append("GitHub CLI authentication is missing, offline, incomplete, or does not match the target list owner.")
 
         if apply:
+            if truncated_viewer_lists:
+                raise RuntimeError(
+                    "Cannot apply GitHub Star List changes: viewer Star Lists remain truncated "
+                    f"({', '.join(truncated_viewer_lists)})."
+                )
+            if has_read_error:
+                raise RuntimeError("Cannot apply GitHub Star List changes: GraphQL read errors prevented verifying full list state.")
             if not can_mutate:
                 raise RuntimeError("Cannot apply GitHub Star List changes: unauthenticated, offline, or owner mismatch.")
             unresolved = [r["repo"] for r in desired_repos if not r.get("id")]
@@ -798,7 +1075,7 @@ def run_lists(
                     variables={
                         "name": clean_name,
                         "description": clean_desc,
-                        "isPrivate": bool(private),
+                        "isPrivate": effective_private,
                     },
                     check=True,
                 )
@@ -815,7 +1092,7 @@ def run_lists(
                         "listId": list_id,
                         "name": clean_name,
                         "description": clean_desc or existing_target["description"],
-                        "isPrivate": bool(private),
+                        "isPrivate": effective_private,
                     },
                     check=True,
                 )
@@ -880,7 +1157,7 @@ def run_lists(
             "name": clean_name,
             "slug": list_slug,
             "description": clean_desc or (existing_target["description"] if existing_target else ""),
-            "is_private": bool(private) if existing_target is None else bool(existing_target["is_private"]),
+            "is_private": bool(existing_target["is_private"]) if (applied and existing_target) else effective_private,
             "url": f"https://github.com/stars/{viewer_login or resolved_owner}/lists/{list_slug}"
             if (viewer_login or resolved_owner) and list_slug
             else "",

@@ -133,3 +133,114 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(payload['commits_since_release'], 1)
         self.assertEqual(payload['release_verdict'], 'catch_up')
         self.assertIn('Add gh CLI security checks', payload['release_notes'])
+
+    def test_empire_ecosystem_list_command_selects_name_and_explicit_repos(self):
+        sample_repos = [
+            {'name': 'cto-legends', 'repo': 'avalonreset/cto-legends', 'is_archived': False, 'visibility': 'public'},
+            {'name': 'legends-github', 'repo': 'avalonreset/legends-github', 'is_archived': False, 'visibility': 'public'},
+            {'name': 'old-archive', 'repo': 'avalonreset/old-archive', 'is_archived': True, 'visibility': 'public'},
+            {'name': 'secret-repo', 'repo': 'avalonreset/secret-repo', 'is_archived': False, 'visibility': 'private'},
+            {'name': 'local-only', 'repo': 'local-only', 'is_archived': False, 'visibility': 'public'},
+        ]
+
+        # 1. Router checkout with cto_legends/catalog.json -> cto-legends + --from-catalog.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'cto_legends').mkdir()
+            (root / 'cto_legends' / 'catalog.json').write_text('{"modules": {}}', encoding='utf-8')
+            cmd = empire_repo.ecosystem_list_command(root, 'avalonreset', sample_repos)
+            self.assertEqual(
+                cmd,
+                'python legends_github.py lists --username avalonreset --name="cto-legends" --from-catalog --apply',
+            )
+
+        # 2. Module checkout with .legends-module -> cto-legends + explicit non-archived public --repo flags.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.legends-module').write_text('legends-github\n', encoding='utf-8')
+            cmd = empire_repo.ecosystem_list_command(root, 'avalonreset', sample_repos)
+            self.assertEqual(
+                cmd,
+                'python legends_github.py lists --username avalonreset --name="cto-legends" '
+                '--repo avalonreset/cto-legends --repo avalonreset/legends-github --apply',
+            )
+
+        # 3. Generic checkout -> <owner>-ecosystem + explicit --repo flags.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generic_repos = [
+                {'name': 'alpha', 'repo': 'octocat/alpha', 'is_archived': False},
+                {'name': 'beta', 'repo': 'octocat/beta', 'is_archived': False},
+            ]
+            cmd = empire_repo.ecosystem_list_command(root, 'octocat', generic_repos)
+            self.assertEqual(
+                cmd,
+                'python legends_github.py lists --username octocat --name="octocat-ecosystem" '
+                '--repo octocat/alpha --repo octocat/beta --apply',
+            )
+
+        # 4. End-to-end build_empire_payload emits explicit selectors and never uses module name.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'README.md').write_text('# legends-github\n', encoding='utf-8')
+            (root / '.legends-module').write_text('legends-github\n', encoding='utf-8')
+            remote_rows = [
+                {
+                    'name': 'cto-legends',
+                    'nameWithOwner': 'avalonreset/cto-legends',
+                    'description': 'Router',
+                    'repositoryTopics': [],
+                    'stargazerCount': 10,
+                    'forkCount': 1,
+                    'primaryLanguage': {'name': 'Python'},
+                    'updatedAt': '2026-12-03T00:00:00Z',
+                    'licenseInfo': {'spdxId': 'MIT'},
+                    'homepageUrl': '',
+                    'isArchived': False,
+                    'url': 'https://github.com/avalonreset/cto-legends',
+                },
+                {
+                    'name': 'legends-github',
+                    'nameWithOwner': 'avalonreset/legends-github',
+                    'description': 'GitHub engine',
+                    'repositoryTopics': [],
+                    'stargazerCount': 5,
+                    'forkCount': 0,
+                    'primaryLanguage': {'name': 'Python'},
+                    'updatedAt': '2026-12-03T00:00:00Z',
+                    'licenseInfo': {'spdxId': 'MIT'},
+                    'homepageUrl': '',
+                    'isArchived': False,
+                    'url': 'https://github.com/avalonreset/legends-github',
+                },
+            ]
+            with (
+                patch.object(empire_repo, 'read_repo_cache', return_value=None),
+                patch.object(empire_repo, 'repo_slug_from_git', return_value='avalonreset/legends-github'),
+                patch.object(empire_repo, 'gh_repo_view', return_value={'name': 'legends-github', 'visibility': 'PUBLIC'}),
+                patch.object(empire_repo, 'gh_repo_list', return_value=remote_rows),
+                patch.object(empire_repo, 'gh_user_profile', return_value={'bio': 'Builder'}),
+                patch.object(empire_repo, 'current_login', return_value='avalonreset'),
+                patch.object(empire_repo, 'gh_auth_ok', return_value=True),
+            ):
+                payload, _ = empire_repo.build_empire_payload(root, 'avalonreset')
+            list_entries = [c for c in payload['commands'] if c['label'] == 'Sync ecosystem GitHub Star List']
+            self.assertEqual(len(list_entries), 1)
+            self.assertEqual(list_entries[0]['status'], 'ready')
+            self.assertIn('--name="cto-legends"', list_entries[0]['command'])
+            self.assertIn('--repo avalonreset/cto-legends', list_entries[0]['command'])
+            self.assertIn('--repo avalonreset/legends-github', list_entries[0]['command'])
+            self.assertNotIn('--name "legends-github"', list_entries[0]['command'])
+
+    def test_evergreen_svg_cards_and_single_codeowners(self):
+        import xml.etree.ElementTree as ET
+
+        render_src = (ROOT / 'scripts' / 'render_cards.py').read_text(encoding='utf-8')
+        for stale in ('13 workflows', '13 clean-tree', '13-workflow'):
+            self.assertNotIn(stale, render_src)
+        for svg_path in sorted((ROOT / 'assets' / 'cards' / 'r1').glob('*.svg')):
+            raw = svg_path.read_bytes()
+            self.assertNotIn(b'\r', raw, svg_path.name)
+            ET.fromstring(raw.decode('utf-8'))
+        self.assertFalse((ROOT / 'CODEOWNERS').exists())
+        self.assertTrue((ROOT / '.github' / 'CODEOWNERS').is_file())
