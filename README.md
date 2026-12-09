@@ -6,7 +6,9 @@
 [![workflows](https://img.shields.io/badge/workflows-repo%20%2B%20seo%20%2B%20release-000000?style=flat-square&labelColor=000000&color=ff0000)](legends_github.py)
 [![license](https://img.shields.io/github/license/avalonreset/legends-github?label=license&style=flat-square&labelColor=000000&color=666666)](LICENSE)
 
-**GitHub repository audit, release readiness, DataForSEO 20-topic SEO discovery, non-destructive README scoring, and 1280x640 Open Graph social preview pixel-parity CLI (`legends_github.py`) for coding agents.**
+**`legends-github` is a GitHub repository audit and discovery CLI (`legends_github.py`) for coding agents. It checks release readiness, researches what developers search for, and improves how your repository gets found.**
+
+It fills your 20 GitHub topic slots from measured DataForSEO search demand, scores an existing README in a non-destructive preservation mode, and verifies your 1280x640 Open Graph social preview against what GitHub is serving, pixel for pixel. Reports and caches stay outside your working tree.
 
 ![Agent Handoff](assets/cards/r1/slot-1-agent-handoff.svg)
 
@@ -24,7 +26,7 @@ Ask an unguided coding agent or generic repo linter to "clean up our GitHub repo
 2. **Clobbered READMEs and dirty working trees:** Template-driven README generators overwrite custom hero banners, SVG architecture cards, and video embeds with generic boilerplate, while audit scripts dump untracked `.github-audit` folders and `.gitignore` edits straight into your repository root.
 3. **False offline audit failures and unverified social cards:** Naive checklists treat offline mode or unauthenticated `gh` sessions as missing repository files, and assume a browser file-picker click updated your Open Graph social card without verifying whether GitHub's CDN is still serving a stale cache or default avatar.
 
-`legends-github` replaces guesswork with evidence-backed workflows (`audit`, `research`, `seo`, `meta`, `readme`, `discover`, `social-preview`, `release`, `community`, `legal`, `empire`, `lists`, `verify`, and `cache-status`). Every diagnostic report and cache file is isolated outside your repository working tree (`~/.legends-github/repos/<hash>` or `--artifacts-dir`), existing README layouts are evaluated in non-destructive preservation mode, and live Open Graph cards are verified pixel-for-pixel via GitHub GraphQL.
+`legends-github` replaces the guesswork with evidence-backed workflows: `audit`, `research`, `seo`, `meta`, `readme`, `discover`, `social-preview`, `release`, `community`, `legal`, `empire`, `lists`, `verify`, and `cache-status`. Reports and cache files stay outside your repository working tree (`~/.legends-github/repos/<hash>` or `--artifacts-dir`). An existing README is evaluated in a non-destructive preservation mode. A live Open Graph card is verified pixel for pixel through GitHub GraphQL.
 
 ## Ask in plain english
 
@@ -142,9 +144,9 @@ MIT License. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.
 
 ## Start here
 
-Paste the [agent handoff block](#top) at the top of this page into your coding agent, let it wire the `cto-legends` router skill, and speak your task in plain English.
+Paste the [agent handoff block](#top) at the top of this page into your coding agent, let it wire the `cto-legends` router skill, and say "audit this repository". Reports land outside your working tree.
 
-Running a company and not a terminal? Founders and operators who want this way of working applied directly to their own business stack have one route: message Avalon Reset at [cto-legends.com/dm](https://cto-legends.com/dm) or start with a 48-hour diagnostic at [cto-legends.com/home#home-offer](https://cto-legends.com/home#home-offer). The desk is async, so the conversation starts the moment you write and nobody forces you onto a sales call.
+Running a business and not a terminal? Message Avalon Reset at [cto-legends.com/dm](https://cto-legends.com/dm) by text or voice note. It is free, and it goes straight to his desk. If you already know you want your own stack looked at, the $1,024 business intelligence plan is a written diagnosis with the evidence behind every call, plus a 10-15 minute recorded walkthrough of what to cut, fix and automate first, within 48 hours of getting your details. It is on [cto-legends.com/home#home-offer](https://cto-legends.com/home#home-offer).
 
 <p align="center"><a href="https://cto-legends.com/dm"><img src="assets/cards/r1/slot-7-message-avalon-reset.svg" width="100%" alt="Want this way of working applied to your own stack? Message Avalon Reset at cto-legends.com/dm"></a></p>
 
