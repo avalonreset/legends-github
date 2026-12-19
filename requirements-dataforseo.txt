@@ -1,2 +1,2 @@
-# Provider engine pinned to immutable source (legends-dataforseo 0.1.13 commit 8c1b7fd7637e834e70bea71c57b6d4581cbc1816, resolves live); no git client needed.
-legends-dataforseo @ https://github.com/avalonreset/legends-dataforseo/archive/8c1b7fd7637e834e70bea71c57b6d4581cbc1816.zip#sha256=f0dea3a6dfb54d4b3d4bb9d7b810339811a8c88bfbc66c5556bbd7351f21ef3f
+# Provider engine pinned to immutable source (legends-dataforseo 0.2.0 commit 05ae07590b40a9196eb5002884ba833a1a12b044, resolves live); no git client needed.
+legends-dataforseo @ https://github.com/avalonreset/legends-dataforseo/archive/05ae07590b40a9196eb5002884ba833a1a12b044.zip#sha256=a50dba0c14bfbea960772b498784c38e8386c369e233da02445cb73c1e5035dd

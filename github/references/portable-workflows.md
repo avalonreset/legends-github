@@ -137,11 +137,12 @@ Do not add provider setup prompts to unrelated work.
 ## Official GitHub CLI and adjacent upstream surfaces
 
 `verify` (`github/scripts/validate_setup.py`) checks the local `gh --version`
-output against the recommended security floor (`2.106.0`, which resolves 7
+output against the recommended security floor (`2.108.0`, which resolves 9
 advisories: `GHSA-45h6-2fh4-pr93`, `GHSA-4946-22jg-pg7m`, `GHSA-5v78-vjjq-j2fj`,
-`GHSA-3j6c-526c-w465`, `GHSA-q2rq-2r2v-2jm5`, `GHSA-mjfw-qpmw-c8p9`, and
-`GHSA-mrhx-xw2w-4289`). Local offline and read-only verification succeeds with
-an explicit warning and `gh_security_advisory` when an older `gh` is present.
+`GHSA-3j6c-526c-w465`, `GHSA-q2rq-2r2v-2jm5`, `GHSA-mjfw-qpmw-c8p9`,
+`GHSA-mrhx-xw2w-4289`, `GHSA-jxhj-jfw3-9f2v`, and `GHSA-pm92-hqc9-6v6p`). Local
+offline and read-only verification succeeds with an explicit warning and
+`gh_security_advisory` when an older `gh` is present.
 
 Gate newer `gh` workflows on the capability flags emitted by `verify`:
 
@@ -156,14 +157,30 @@ Gate newer `gh` workflows on the capability flags emitted by `verify`:
 - `logout_revokes_oauth` (`gh >= 2.106.0`): `gh auth logout` revokes the GitHub
   CLI OAuth token remotely by default and clears saved HTTPS Git helper
   credentials; pass `--no-revoke` for local-only logout.
+- `sha256_repo` (`gh >= 2.107.0`): `gh repo create --hash-algorithm sha256`,
+  `gh extension create --hash-algorithm sha256`, `--source` local object-format
+  preservation, and 64-character SHA-256 commit IDs in `gh pr create --fill`.
+- `pr_review_attach` (`gh >= 2.107.0`): `gh pr review --attach` attaches images
+  or videos directly when submitting pull request reviews (repeatable flag).
+- `expiring_auth_default` (`gh >= 2.108.0`): interactive `gh auth login` now
+  issues short-lived expiring OAuth tokens by default that `gh` auto-refreshes
+  on subsequent calls (`--with-token`, `GH_TOKEN`, and `GITHUB_TOKEN` are
+  unaffected). For headless or scheduled runs, prefer `GH_TOKEN` / `--with-token`
+  or opt out with `--no-expiring` / `expiring_credentials: disabled`, and avoid
+  interrupting `gh` mid-refresh with aggressive timeouts or `SIGKILL`.
+- `pr_comment_event_stream` (`gh >= 2.108.0`): `gh event listen` supports
+  `com.github.pull_request.comment.created.v1` (including `data.api_url`).
 - Reliability and removals: `gh run view` (`>= 2.106.0`) fixes >64 KiB log line
   truncation; `gh repo garden` was removed in `gh 2.101.0`.
 
-GitHub's official `github/github-mcp-server` (`v2.3.0`) provides an adjacent
-upstream MCP surface (Dependabot, code-scanning, and secret-scanning alert
-update tools, experimental PR artifact tools, MCP Skills, and Code Mode typed
-output schemas). It is optional and outside `legends-github`; ambient MCP
-remains off during `legends-github` runs.
+GitHub's official `github/github-mcp-server` (`v2.4.1`) provides an adjacent
+upstream MCP surface (`list_code_quality_findings`, pull request auto-merge,
+automation group and Copilot task status tools, issue planning statuses
+including `Draft`, PR Artifacts API updates, repository identifier validation,
+Antigravity CLI MCP setup docs, Dependabot/code-scanning/secret-scanning alert
+update tools, MCP Skills, and Code Mode typed output schemas). It is optional
+and outside `legends-github`; ambient MCP remains off during `legends-github`
+runs.
 
 ## Verification and handoff
 

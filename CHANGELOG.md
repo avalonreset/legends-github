@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-19
+
+- Raised `MIN_RECOMMENDED_GH_VERSION` from `(2, 106, 0)` to `(2, 108, 0)` in `github/scripts/github_runtime.py` and `github/scripts/validate_setup.py`, adding `cli/cli v2.108.0` security advisories `GHSA-jxhj-jfw3-9f2v` (`gh codespace cp` leading-dash argument injection) and `GHSA-pm92-hqc9-6v6p` (`gh extension upgrade` manifest replacement) for 9 advisories covered by the floor.
+- Added version-gated `gh` CLI capability flags in `GH_CAPABILITY_MIN_VERSIONS` (`sha256_repo` and `pr_review_attach` for `gh >= 2.107.0`; `expiring_auth_default` and `pr_comment_event_stream` for `gh >= 2.108.0`) and surfaced actionable expiring-token recovery guidance when online `verify` sees unauthenticated `gh >= 2.108.0`.
+- Documented `gh v2.107.0`-`v2.108.0` workflows and behavioral changes (`gh auth login` expiring OAuth tokens by default with auto-refresh and `--no-expiring` / `expiring_credentials: disabled` / `GH_TOKEN` guidance, SHA-256 Git repo flags and 64-char SHA-256 commit IDs, `gh pr review --attach`, `com.github.pull_request.comment.created.v1` event stream) alongside optional adjacent `github/github-mcp-server v2.4.1` capabilities in `docs/AGENT-RECIPE.md`, `docs/GITHUB-RECIPE.md`, and `github/references/portable-workflows.md`.
+- Re-pinned `requirements-dataforseo.txt` to `legends-dataforseo` `v0.2.0` (`05ae07590b40a9196eb5002884ba833a1a12b044`) with verified SHA-256 checksum, and synced `.legends-router-pin` to canonical `cto-legends` router commit `2fdbdae15a9b6acd001546a7029d54de137f139f`.
+
 ## [0.3.0] - 2026-12-03
 
 - Added cross-platform `gh --version` semver parsing (including dev, pre-release, and build metadata suffixes) in `github/scripts/github_runtime.py` and `github/scripts/validate_setup.py` / `verify`, enforcing a `MIN_RECOMMENDED_GH_VERSION = (2, 106, 0)` security floor covering 7 `cli/cli v2.106.0` advisories (`GHSA-45h6-2fh4-pr93`, `GHSA-4946-22jg-pg7m`, `GHSA-5v78-vjjq-j2fj`, `GHSA-3j6c-526c-w465`, `GHSA-q2rq-2r2v-2jm5`, `GHSA-mjfw-qpmw-c8p9`, `GHSA-mrhx-xw2w-4289`).

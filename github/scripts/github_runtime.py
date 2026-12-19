@@ -26,7 +26,7 @@ _MACOS_SYSTEM_SYMLINKS = {Path("/var"), Path("/tmp"), Path("/etc")}
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 REPARSE_TAG_NAME_SURROGATE_BIT = 0x20000000
 
-MIN_RECOMMENDED_GH_VERSION: tuple[int, int, int] = (2, 106, 0)
+MIN_RECOMMENDED_GH_VERSION: tuple[int, int, int] = (2, 108, 0)
 MIN_RECOMMENDED_GH_VERSION_STR = ".".join(str(part) for part in MIN_RECOMMENDED_GH_VERSION)
 GH_SECURITY_ADVISORIES_FIXED_IN_FLOOR: tuple[str, ...] = (
     "GHSA-45h6-2fh4-pr93",
@@ -36,12 +36,18 @@ GH_SECURITY_ADVISORIES_FIXED_IN_FLOOR: tuple[str, ...] = (
     "GHSA-q2rq-2r2v-2jm5",
     "GHSA-mjfw-qpmw-c8p9",
     "GHSA-mrhx-xw2w-4289",
+    "GHSA-jxhj-jfw3-9f2v",
+    "GHSA-pm92-hqc9-6v6p",
 )
 GH_CAPABILITY_MIN_VERSIONS: dict[str, tuple[int, int, int]] = {
     "event_listen": (2, 98, 0),
     "pr_checkout_worktree": (2, 100, 0),
     "comment_attach": (2, 100, 0),
     "logout_revokes_oauth": (2, 106, 0),
+    "sha256_repo": (2, 107, 0),
+    "pr_review_attach": (2, 107, 0),
+    "expiring_auth_default": (2, 108, 0),
+    "pr_comment_event_stream": (2, 108, 0),
 }
 GH_VERSION_RE = re.compile(
     r"^\s*gh\s+version\s+v?(?P<major>0|[1-9]\d{0,5})\.(?P<minor>0|[1-9]\d{0,5})\.(?P<patch>0|[1-9]\d{0,5})"
@@ -268,6 +274,7 @@ def gh_security_advisory_for_version(
     if gh_version_at_least(parsed, MIN_RECOMMENDED_GH_VERSION):
         return None
     advisories = list(GH_SECURITY_ADVISORIES_FIXED_IN_FLOOR)
+    advisory_count = len(advisories)
     advisory_csv = ", ".join(advisories)
     if parsed is None:
         return {
@@ -278,7 +285,7 @@ def gh_security_advisory_for_version(
             "message": (
                 "Installed GitHub CLI (gh) version could not be parsed; unable to confirm the "
                 f"recommended {MIN_RECOMMENDED_GH_VERSION_STR} security floor "
-                f"(fixes 7 advisories: {advisory_csv})."
+                f"(fixes {advisory_count} advisories: {advisory_csv})."
             ),
         }
     installed_ver = str(parsed["version"])
@@ -289,7 +296,7 @@ def gh_security_advisory_for_version(
         "advisories": advisories,
         "message": (
             f"Installed GitHub CLI (gh {installed_ver}) is below the recommended security floor "
-            f"{MIN_RECOMMENDED_GH_VERSION_STR}, which fixes 7 security advisories "
+            f"{MIN_RECOMMENDED_GH_VERSION_STR}, which fixes {advisory_count} security advisories "
             f"({advisory_csv}). Upgrade gh to >= {MIN_RECOMMENDED_GH_VERSION_STR}."
         ),
     }

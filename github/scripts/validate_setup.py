@@ -64,7 +64,10 @@ def validate_setup(repo_root: Path, mode: str = "portable", allow_missing_gh_aut
             floor_detail = (
                 f"gh {gh_version_str} >= {MIN_RECOMMENDED_GH_VERSION_STR}"
                 if gh_meets_floor
-                else f"gh {gh_version_str} < {MIN_RECOMMENDED_GH_VERSION_STR} (upgrade recommended; fixes 7 advisories)"
+                else (
+                    f"gh {gh_version_str} < {MIN_RECOMMENDED_GH_VERSION_STR} "
+                    f"(upgrade recommended; fixes {len(GH_SECURITY_ADVISORIES_FIXED_IN_FLOOR)} advisories)"
+                )
             )
         else:
             floor_detail = f"gh version unparseable (recommended >= {MIN_RECOMMENDED_GH_VERSION_STR})"
@@ -97,7 +100,13 @@ def validate_setup(repo_root: Path, mode: str = "portable", allow_missing_gh_aut
     if not repo_slug:
         warnings.append("No git remote detected. Deterministic runs will use local-only metadata.")
     if not auth_ok and not allow_missing_gh_auth and not offline_mode():
-        warnings.append("GitHub CLI is not authenticated. Live GitHub metadata enrichment is unavailable.")
+        if gh_caps.get("expiring_auth_default"):
+            warnings.append(
+                "GitHub CLI is not authenticated (or an expiring gh v2.108.0+ OAuth token expired or failed to refresh). "
+                "Live GitHub metadata enrichment is unavailable; re-run `gh auth login`, or use `GH_TOKEN` / `--no-expiring` for headless automation."
+            )
+        else:
+            warnings.append("GitHub CLI is not authenticated. Live GitHub metadata enrichment is unavailable.")
     if not gh_installed:
         warnings.append("GitHub CLI is not installed. Deterministic runs can still execute locally without GitHub enrichment.")
     elif gh_advisory is not None:
