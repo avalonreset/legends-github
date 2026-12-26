@@ -6,6 +6,8 @@
 [![workflows](https://img.shields.io/badge/workflows-repo%20%2B%20seo%20%2B%20release-000000?style=flat-square&labelColor=000000&color=ff0000)](legends_github.py)
 [![license](https://img.shields.io/github/license/avalonreset/legends-github?label=license&style=flat-square&labelColor=000000&color=666666)](LICENSE)
 
+[![CTO Legends Module](https://img.shields.io/badge/cto--legends-module%20spec%20%26%20handoff-ff0000?style=flat-square&labelColor=000000)](https://cto-legends.com/modules/legends-github) **Live module spec & agent handoff:** [cto-legends.com/modules/legends-github](https://cto-legends.com/modules/legends-github) | **Free AI readiness grader:** [cto-legends.com/grade](https://cto-legends.com/grade)
+
 **`legends-github` is a GitHub repository audit and discovery CLI (`legends_github.py`) for coding agents. It checks release readiness, researches what developers search for, and improves how your repository gets found.**
 
 It fills your 20 GitHub topic slots from measured DataForSEO search demand, scores an existing README in a non-destructive preservation mode, and verifies your 1280x640 Open Graph social preview against what GitHub is serving, pixel for pixel. Reports and caches stay outside your working tree.
