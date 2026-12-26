@@ -6,7 +6,7 @@
 [![workflows](https://img.shields.io/badge/workflows-repo%20%2B%20seo%20%2B%20release-000000?style=flat-square&labelColor=000000&color=ff0000)](legends_github.py)
 [![license](https://img.shields.io/github/license/avalonreset/legends-github?label=license&style=flat-square&labelColor=000000&color=666666)](LICENSE)
 
-[![CTO Legends Module](https://img.shields.io/badge/cto--legends-module%20spec%20%26%20handoff-ff0000?style=flat-square&labelColor=000000)](https://cto-legends.com/modules/legends-github) **Live module spec & agent handoff:** [cto-legends.com/modules/legends-github](https://cto-legends.com/modules/legends-github) | **Free AI readiness grader:** [cto-legends.com/grade](https://cto-legends.com/grade)
+[![cto-legends module](https://img.shields.io/badge/cto--legends-module%20spec%20%26%20handoff-ff0000?style=flat-square&labelColor=000000)](https://cto-legends.com/modules/legends-github) **Live module spec & agent handoff:** [cto-legends.com/modules/legends-github](https://cto-legends.com/modules/legends-github) | **Free AI readiness grader:** [cto-legends.com/grade](https://cto-legends.com/grade)
 
 **`legends-github` is a GitHub repository audit and discovery CLI (`legends_github.py`) for coding agents. It checks release readiness, researches what developers search for, and improves how your repository gets found.**
 
@@ -148,7 +148,7 @@ MIT License. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.
 
 Paste the [agent handoff block](#top) at the top of this page into your coding agent, let it wire the `cto-legends` router skill, and say "audit this repository". Reports land outside your working tree.
 
-Running a business and not a terminal? Message Avalon Reset at [cto-legends.com/dm](https://cto-legends.com/dm) by text or voice note. It is free, and it goes straight to his desk. If you already know you want your own stack looked at, the $1,024 business intelligence plan is a written diagnosis with the evidence behind every call, plus a 10-15 minute recorded walkthrough of what to cut, fix and automate first, within 48 hours of getting your details. It is on [cto-legends.com/#home-offer](https://cto-legends.com/#home-offer).
+Running a business and not a terminal? Message Avalon Reset at [cto-legends.com/dm](https://cto-legends.com/dm) by text or voice note. It is free, and it goes straight to his desk. The desk is async, so the conversation starts the moment you write and nobody forces you onto a sales call.
 
 <p align="center"><a href="https://cto-legends.com/dm"><img src="assets/cards/r1/slot-7-message-avalon-reset.svg" width="100%" alt="Want this way of working applied to your own stack? Message Avalon Reset at cto-legends.com/dm"></a></p>
 
