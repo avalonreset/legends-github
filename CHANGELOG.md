@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Added version-gated `gh` CLI capability flags in `GH_CAPABILITY_MIN_VERSIONS` (`sha256_repo` and `pr_review_attach` for `gh >= 2.107.0`; `expiring_auth_default` and `pr_comment_event_stream` for `gh >= 2.108.0`) and surfaced actionable expiring-token recovery guidance when online `verify` sees unauthenticated `gh >= 2.108.0`.
 - Documented `gh v2.107.0`-`v2.108.0` workflows and behavioral changes (`gh auth login` expiring OAuth tokens by default with auto-refresh and `--no-expiring` / `expiring_credentials: disabled` / `GH_TOKEN` guidance, SHA-256 Git repo flags and 64-char SHA-256 commit IDs, `gh pr review --attach`, `com.github.pull_request.comment.created.v1` event stream) alongside optional adjacent `github/github-mcp-server v2.4.1` capabilities in `docs/AGENT-RECIPE.md`, `docs/GITHUB-RECIPE.md`, and `github/references/portable-workflows.md`.
 - Re-pinned `requirements-dataforseo.txt` to `legends-dataforseo` `v0.2.0` (`05ae07590b40a9196eb5002884ba833a1a12b044`) with verified SHA-256 checksum, and synced `.legends-router-pin` to canonical `cto-legends` router commit `2fdbdae15a9b6acd001546a7029d54de137f139f`.
+- Fixed `legends_github.py --artifacts-dir` so repo-independent invocations (`social-preview` and `--help`) succeed from non-git directories while still enforcing `safe_local_path()` validation and `LEGENDS_GITHUB_HOME` isolation.
 
 ## [0.3.0] - 2026-12-03
 
